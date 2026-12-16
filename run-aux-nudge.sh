@@ -9,6 +9,11 @@
 #                    [--blend 0.02] [--journal ФАЙЛ] [--apply]
 #                    [--server-url http://127.0.0.1:18091]
 #                    [--semgate-server URL] [--semgate-state ФАЙЛ] [--text ФАЙЛ]
+#                    [--content ТЕКСТ | --content-file ФАЙЛ]   # E4: токены
+#                      через живой сервер POST /tokenize (вместо --tokens)
+#                    [--gate --canary-prompts ФАЙЛ [--canary-base ФАЙЛ]]
+#                      # E4: auto-revert гейт — canary snapshot до записи,
+#                      # compare после reload; дрейф → /fwsp/revert + ple-reload
 #
 # Kill-switch'и (двойная защита):
 #   * FWSP_NUDGE_APPLY=0 — скрипт никогда не вызывает ple-apply/reload;
@@ -27,6 +32,7 @@ SEMGATE="$HERE/target/release/semgate"
 
 TOKENS="" PLEGG="" BLEND="0.02" JOURNAL="" APPLY=0 SERVER_URL=""
 SEMGATE_SERVER="" SEMGATE_STATE="" TEXT_FILE="" LOOP_OVERRIDE=""
+CONTENT_TEXT="" CONTENT_FILE="" GATE=0 CANARY_PROMPTS="" CANARY_BASE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -39,11 +45,28 @@ while [[ $# -gt 0 ]]; do
     --semgate-server) SEMGATE_SERVER="$2"; shift 2;;
     --semgate-state) SEMGATE_STATE="$2"; shift 2;;
     --text) TEXT_FILE="$2"; shift 2;;
+    --content) CONTENT_TEXT="$2"; shift 2;;
+    --content-file) CONTENT_FILE="$2"; shift 2;;
+    --gate) GATE=1; shift;;
+    --canary-prompts) CANARY_PROMPTS="$2"; shift 2;;
+    --canary-base) CANARY_BASE="$2"; shift 2;;
     --loop) LOOP_OVERRIDE="--loop"; shift;;
     --no-loop) LOOP_OVERRIDE="--no-loop"; shift;;
     *) echo "неизвестный аргумент: $1" >&2; exit 2;;
   esac
 done
+
+# --- 0) живой токенизатор (E4): --content/--content-file + --server-url ---
+if [[ -z "$TOKENS" ]]; then
+  CONTENT="$CONTENT_TEXT"
+  [[ -n "$CONTENT_FILE" ]] && CONTENT="$(cat "$CONTENT_FILE")"
+  [[ -n "$CONTENT" && -n "$SERVER_URL" ]] || { echo "нужны --tokens (либо --content/--content-file + --server-url) и --plegg" >&2; exit 2; }
+  TOKENS="$(printf '%s' "$CONTENT" | python3 -c 'import json,sys; print(json.dumps({"content": sys.stdin.read()}))' \
+    | curl -sS -m 30 -X POST "$SERVER_URL/tokenize" -H 'Content-Type: application/json' -d @- \
+    | python3 -c 'import json,sys; print(",".join(map(str, json.load(sys.stdin)["tokens"])))')"
+  [[ -n "$TOKENS" ]] || { echo "tokenize не сработал ($SERVER_URL/tokenize)" >&2; exit 2; }
+  echo "tokenize: $(awk -F, '{print NF}' <<< "$TOKENS") токенов через $SERVER_URL/tokenize"
+fi
 
 [[ -n "$TOKENS" && -n "$PLEGG" ]] || { echo "нужны --tokens и --plegg" >&2; exit 2; }
 [[ -x "$FWSP" ]] || { echo "собери: cargo build --release -p fwsp-core" >&2; exit 2; }
@@ -100,6 +123,17 @@ if [[ $APPLY -eq 1 ]]; then
     exit 0
   fi
   echo "--- apply (fwsp ple-apply) ---"
+  TURN_ID="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['turn_id'])" "$PLAN")"
+  # --- гейт auto-revert (E4): baseline canary ДО записи (сервер ещё на старых строках) ---
+  if [[ $GATE -eq 1 ]]; then
+    [[ -n "$SERVER_URL" ]] || { echo "--gate требует --server-url" >&2; exit 2; }
+    [[ -f "$CANARY_PROMPTS" ]] || { echo "--gate требует --canary-prompts FILE" >&2; exit 2; }
+    if [[ -z "$CANARY_BASE" ]]; then
+      CANARY_BASE="$WORK/canary-base.json"
+      "$FWSP" canary snapshot --url "$SERVER_URL" --prompts "$CANARY_PROMPTS" --out "$CANARY_BASE" \
+        || { echo "canary snapshot не удался — прерываю (ещё ничего не записано)" >&2; exit 1; }
+    fi
+  fi
   "$FWSP" ple-apply "$PLAN" --journal "$JOURNAL"
   if [[ -n "$SERVER_URL" ]]; then
     echo "--- reload ($SERVER_URL/admin/ple-reload) ---"
@@ -107,7 +141,23 @@ if [[ $APPLY -eq 1 ]]; then
   else
     echo "reload пропущен (нет --server-url); после apply запусти: curl -X POST <server>/admin/ple-reload"
   fi
-  echo "рекомендация: fwsp canary compare (baseline vs текущий сервер) — оценка после reload"
+  # --- гейт: canary compare ПОСЛЕ reload; дрейф → авто-откат хода ---
+  if [[ $GATE -eq 1 ]]; then
+    echo "--- auto-revert гейт: canary compare ---"
+    if "$FWSP" canary compare --url "$SERVER_URL" --prompts "$CANARY_PROMPTS" --base "$CANARY_BASE"; then
+      echo "гейт: дрейфа нет — ход принят"
+    else
+      echo "гейт: ДРЕЙФ — авто-откат хода $TURN_ID"
+      RV="$(curl -sS -m 60 -X POST "$SERVER_URL/fwsp/revert" -H 'Content-Type: application/json' -d "{\"turn_id\":\"$TURN_ID\"}")" || RV='{"error":"revert failed"}'
+      ROWS="$(printf '%s' "$RV" | python3 -c 'import json,sys; print(json.dumps({"rows": json.load(sys.stdin).get("rows", [])}))' 2>/dev/null || echo '{"rows":[]}')"
+      curl -sS -m 60 -X POST "$SERVER_URL/admin/ple-reload" -H 'Content-Type: application/json' -d "$ROWS" >/dev/null 2>&1 \
+        || echo "ple-reload после revert не выполнен" >&2
+      echo "авто-откат: $RV"
+      exit 1
+    fi
+  else
+    echo "рекомендация: fwsp canary compare (baseline vs текущий сервер) — оценка после reload"
+  fi
 else
   echo "dry-run по умолчанию; apply: добавьте --apply (и не ставьте FWSP_NUDGE_APPLY=0)"
 fi

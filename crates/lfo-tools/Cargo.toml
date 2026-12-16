@@ -11,6 +11,10 @@ path = "src/inspect.rs"
 name = "lfo-manifest"
 path = "src/manifest.rs"
 
+[[bin]]
+name = "repetition"
+path = "src/repetition.rs"
+
 [dependencies]
 serde_json = { workspace = true }
 anyhow = { workspace = true }
