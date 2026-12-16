@@ -882,9 +882,13 @@ silently: `stopped=true` → 503, HTTP 500, engine parked in `rx.recv()`. Prod
 Qwen4 never hit it (preload: `next=None`, Gen arrives via `rx.recv()`).
 **Fix (vendor 755b31e):** peek with `matches!(next.as_ref(), ..)` before
 `take()`. `debug-lfo-chat.sh` also now polls /health up to 90 s (cold-cache
-startup was killed by the old fixed `sleep 8`). DIAG beacons stay in until
-the soak passes. **Soak re-run pending** (needs the card free — production
-on :18090 holds ~23.4 GB).
+startup was killed by the old fixed `sleep 8`).
+**Fix verified (2026-12-16 19:41): first successful LFO-58B inference on the
+7900 XTX** — both debug passes returned HTTP 200 with coherent reasoning
+text; TTFT ≈ 59 ms, 145.6 tok/s (MTP on) / 164.0 tok/s (`--spec 0`), round
+median 6.1–6.9 ms, MAD_VERIFY 911/911 tensors 0 mismatches. Beacon trail:
+`took Gen → Run::start: entered → begin → ok, generation running`. DIAG
+beacons stay in until the soak passes; **6h soak re-run next** (v1.0 gate).
 
 ---
 

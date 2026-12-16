@@ -888,9 +888,14 @@ MAD-Engine в `engine_worker/jobs.rs`** — `if let Some(Command::ReloadPle{..})
 этого не видел (preload: `next=None`, Gen приходит через `rx.recv()`).
 **Фикс (vendor 755b31e):** смотрим через `matches!(next.as_ref(), ..)` до
 `take()`. `debug-lfo-chat.sh` теперь опрашивает /health до 90 с (старый
-фиксированный `sleep 8` убивал холодный старт). DIAG-маяки останутся до
-прохождения soak. **Повторный soak-прогон ожидается** (нужна свободная
-карта — прод :18090 держит ~23.4 GB).
+фиксированный `sleep 8` убивал холодный старт).
+**Фикс проверен (2026-12-16 19:41): первый успешный инференс LFO-58B на
+7900 XTX** — оба debug-прогона вернули HTTP 200 с coherent reasoning-текстом;
+TTFT ≈ 59 мс, 145.6 tok/s (MTP вкл) / 164.0 tok/s (`--spec 0`), медиана
+раунда 6.1–6.9 мс, MAD_VERIFY 911/911 тензоров, 0 расхождений. Цепочка
+маяков: `took Gen → Run::start: entered → begin → ok, generation running`.
+DIAG-маяки останутся до прохождения soak; **следующий шаг — 6h soak**
+(релизный гейт v1.0).
 
 ---
 
