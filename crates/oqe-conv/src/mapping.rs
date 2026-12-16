@@ -15,6 +15,16 @@ pub enum Transform {
     /// decay = exp(softplus(α + dt_bias)·ssm_a), референс — exp(-exp(A_log)·softplus(α+dt_bias)),
     /// значит в GGUF должно лежать -exp(A_log); сырой A_log взрывает decay в e^15).
     NegExp,
+    /// RMS-gamma: bf16 → f32 и +1.0 по каждому элементу. Все HF-нормы LFO
+    /// (hc_norm, q/k_norm, ple_norm_*, indexer layernorm, nextn enorm/hnorm)
+    /// zero-centred: HF-форвард считает x·(1+w), ядро MAD-Engine умножает на
+    /// gamma напрямую → в GGUF должно лежать w+1. ЕДИНСТВЕННОЕ исключение —
+    /// linear_attn.norm.weight (= ssm_norm): он NOT zero-centred (≈1.0) и
+    /// копируется как есть. Референс: conversion/qwen.py Qwen3Next modify_tensors
+    /// ("norm.weight + 1, кроме linear_attn.norm") + gemma-центрированные
+    /// ple/indexer-нормы в conversion/qwen4exp.py; MAD-Engine
+    /// research/01-model-spec.md §2.6.
+    Norm,
     /// Конкатенация N источников по строкам (в перечисленном порядке).
     FuseRows { sources: Vec<String> },
     /// Разрез одного источника по строкам на N целей.
@@ -112,11 +122,18 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             quant: "aq8",
             dims: vec![2048, 12288],
         });
+        // Порядок СТРОГО [b | a]: ядро читает ba[0..31] = beta-logits,
+        // ba[32..63] = вход затвора (g = -exp(A_log)·softplus(a + dt_bias)).
+        // in_proj_b → beta = sigmoid(b), in_proj_a → затвор (референс
+        // transformers modular_qwen3_next:566-568; MAD research/04 §194-197;
+        // conversion/qwen.py _SHARED_INPUT_MERGES: SSM_BETA_ALPHA=(SSM_BETA,SSM_ALPHA)).
+        // Прежний порядок [a|b] переставлял beta↔alpha: beta≡0.5, decay≈e^-238≈0 —
+        // состояние GDN обнулялось каждый токен (root cause #3 gibberish в ktrace22).
         out.push(PlanEntry {
             target: format!("blk.{i}.ssm_beta_alpha.weight"),
             sources: vec![
-                hf_layer(i, "linear_attn.in_proj_a.weight"),
                 hf_layer(i, "linear_attn.in_proj_b.weight"),
+                hf_layer(i, "linear_attn.in_proj_a.weight"),
             ],
             transform: Transform::FuseRows { sources: vec![] },
             quant: "aq8",
@@ -167,7 +184,8 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             out.push(PlanEntry {
                 target: format!("blk.{i}.{target}.weight"),
                 sources: vec![hf_layer(i, suffix)],
-                transform: Transform::Direct { transpose: false },
+                // +1.0: zero-centred gamma (Transform::Norm)
+                transform: Transform::Norm,
                 quant: "f32",
                 dims: vec![256],
             });
@@ -201,7 +219,8 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             out.push(PlanEntry {
                 target: format!("blk.{i}.{target}.weight"),
                 sources: vec![hf_layer(i, suffix)],
-                transform: Transform::Direct { transpose: false },
+                // gemma-zero-centred → +1.0 (Transform::Norm)
+                transform: Transform::Norm,
                 quant: "f32",
                 dims: vec![128],
             });
@@ -233,7 +252,8 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
         out.push(PlanEntry {
             target: format!("blk.{i}.hc_{which}_norm.weight"),
             sources: vec![hf_layer(i, &format!("{p}.hc_norm.weight"))],
-            transform: Transform::Direct { transpose: false },
+            // hc_norm zero-centred (среднее ≈ -0.06…-0.39) → +1.0 (Transform::Norm)
+            transform: Transform::Norm,
             quant: "f32",
             dims: vec![8192],
         });
@@ -261,7 +281,8 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             out.push(PlanEntry {
                 target: format!("blk.{i}.{target}.weight"),
                 sources: vec![hf_layer(1, suffix)],
-                transform: Transform::Direct { transpose: false },
+                // gemma-zero-centred → +1.0 (Transform::Norm)
+                transform: Transform::Norm,
                 quant: "f32",
                 dims: vec![8192],
             });
@@ -308,7 +329,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
         out.push(PlanEntry {
             target: format!("blk.40.{target}.weight"),
             sources: vec![m(suffix)],
-            transform: Transform::Direct { transpose: false },
+            transform: Transform::Norm,
             quant: "f32",
             dims: vec![256],
         });
@@ -334,7 +355,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
         out.push(PlanEntry {
             target: format!("blk.40.{target}"),
             sources: vec![m(suffix)],
-            transform: Transform::Direct { transpose: false },
+            transform: Transform::Norm,
             quant: "f32",
             dims: vec![128],
         });
@@ -403,7 +424,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
         out.push(PlanEntry {
             target: format!("blk.40.hc_{which}_norm.weight"),
             sources: vec![m(&format!("{p}.hc_norm.weight"))],
-            transform: Transform::Direct { transpose: false },
+            transform: Transform::Norm,
             quant: "f32",
             dims: vec![8192],
         });
@@ -426,7 +447,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
         out.push(PlanEntry {
             target: target.into(),
             sources: vec![src.into()],
-            transform: Transform::Direct { transpose: false },
+            transform: Transform::Norm,
             quant: "f32",
             dims: vec![if target.contains("enorm") { 2048 } else { 8192 }],
         });
@@ -464,10 +485,16 @@ pub fn plan_all() -> Vec<PlanEntry> {
         ("output_hc_norm.weight", "language_model.model.hyper_connection_mixer.hc_norm.weight", "f32", vec![8192]),
     ];
     for (target, src, quant, dims) in glob {
+        // output_hc_norm — zero-centred hc-gamma → +1.0 (Transform::Norm)
+        let transform = if target == "output_hc_norm.weight" {
+            Transform::Norm
+        } else {
+            Transform::Direct { transpose: target != "output_hc_norm.weight" && target != "token_embd.weight" && target != "output.weight" }
+        };
         out.push(PlanEntry {
             target: target.into(),
             sources: vec![src.into()],
-            transform: Transform::Direct { transpose: target != "output_hc_norm.weight" && target != "token_embd.weight" && target != "output.weight" },
+            transform,
             quant,
             dims,
         });
@@ -484,6 +511,7 @@ pub fn plan_json(entries: &[PlanEntry]) -> Value {
             "transform": match &e.transform {
                 Transform::Direct { transpose } => json!({"kind": "direct", "transpose": transpose}),
                 Transform::NegExp => json!({"kind": "neg_exp"}),
+                Transform::Norm => json!({"kind": "norm_plus_one"}),
                 Transform::FuseRows { .. } => json!({"kind": "fuse_rows"}),
                 Transform::Defuse { parts, .. } => json!({"kind": "defuse", "parts": parts}),
             },

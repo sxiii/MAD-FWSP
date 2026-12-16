@@ -174,6 +174,18 @@ fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
             }
             Ok(out)
         }
+        Transform::Norm => {
+            // RMS-gamma: bf16 → f32 и +1.0 (zero-centred gamma; см. Transform::Norm).
+            // Ссылок нет: ssm_norm (linear_attn.norm) идёт через Direct.
+            let raw = ctx.blob(&e.sources[0])?;
+            let f32b = bf16_bytes_to_f32(&raw);
+            let mut out = Vec::with_capacity(f32b.len());
+            for c in f32b.chunks(4) {
+                let x = f32::from_le_bytes(c.try_into().unwrap()) + 1.0;
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+            Ok(out)
+        }
         Transform::Direct { .. } => {
             match e.quant {
                 "aq2" | "aq4" | "aq8" => Ok(ctx.aq_blob(&e.sources[0])?.0),
@@ -334,9 +346,171 @@ fn aq_interleave(blob: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// build_blob + обязательная интерлизовка AQ-блобов (см. aq_interleave).
+// ---------------------------------------------------------------------------
+// V-head permutation grouped → tiled (root cause #3, часть B).
+//
+// HF хранит GDN value-heads, сгруппированные по key-head: v-head h работает с
+// k-head h/2. Ядро MAD-Engine жёстко кодирует pairing «value head j ↔ key head
+// j % 16» (vendor crates/reference/src/gdn.rs: `let h = j % hk`), поэтому в GGUF
+// слот j должен получить содержимое HF-head (j%16)*2 + j/16. Перестановка
+// применяется согласованно (референс: conversion/qwen.py
+// _LinearAttentionVReorderBase::modify_tensors и MAD-Engine
+// research/01-model-spec.md §2.6): v-строки in_proj_qkv, все строки in_proj_z,
+// строки in_proj_b/in_proj_a (по половине), ssm_a, ssm_dt.bias, v-каналы
+// ssm_conv1d и столбцы ssm_out. Без неё GDN смешивал v-головы с чужими k-головами.
+// ---------------------------------------------------------------------------
+
+const VPERM_NK: usize = 16; // key heads
+const VPERM_NV: usize = 32; // value heads
+const VPERM_HD: usize = 128; // head dim (value)
+
+/// Источник для GGUF-слота головы j: HF grouped-head (j%16)*2 + j/16.
+fn vperm_src(j: usize) -> usize {
+    (j % VPERM_NK) * (VPERM_NV / VPERM_NK) + j / VPERM_NK
+}
+
+/// Перестановка блочных строк секционного MFAQ-блоба внутри regions.
+/// Блок = `block` строк; region = диапазон строк [start, end).
+/// Читаем из исходного блоба, пишем в копию (перестановка не инволюция).
+fn aq_perm_rows(blob: &[u8], regions: &[(usize, usize)], block: usize) -> Result<Vec<u8>> {
+    let (bits, gs, row_words, row_count) = oqe_conv::gguf_write::parse_aq_header(&blob[..32])?;
+    let vpr = row_words as usize * (32 / bits as usize);
+    anyhow::ensure!(vpr % gs as usize == 0, "vperm: geometry");
+    let wrow = row_words as usize * 4;
+    let srow = (vpr / gs as usize) * 2;
+    let rc = row_count as usize;
+    // секции: [hdr32][codes][scales][biases], stride секции = байт-строка
+    let secs = [
+        (32usize, wrow),
+        (32 + wrow * rc, srow),
+        (32 + wrow * rc + srow * rc, srow),
+    ];
+    let mut out = blob.to_vec();
+    for &(start, end) in regions {
+        anyhow::ensure!(
+            (end - start) % block == 0 && end <= rc && start % block == 0,
+            "vperm rows: region {start}..{end} block {block} rc {rc}"
+        );
+        let n_heads = (end - start) / block;
+        for dj in 0..n_heads {
+            let sh = vperm_src(dj);
+            for &(base, stride) in &secs {
+                let dst = base + (start + dj * block) * stride;
+                let src = base + (start + sh * block) * stride;
+                let len = block * stride;
+                out[dst..dst + len].copy_from_slice(&blob[src..src + len]);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Перестановка 128-VALUE-блочных столбцов секционного MFAQ-блоба (ssm_out):
+/// внутри каждой строки код-блоки и scale/bias-группы переставляются вместе.
+fn aq_perm_cols(blob: &[u8], total_values: usize, block_values: usize) -> Result<Vec<u8>> {
+    let (bits, gs, row_words, row_count) = oqe_conv::gguf_write::parse_aq_header(&blob[..32])?;
+    let vpr = row_words as usize * (32 / bits as usize);
+    anyhow::ensure!(vpr == total_values, "vperm cols: {vpr} != {total_values}");
+    anyhow::ensure!(
+        block_values % gs as usize == 0 && total_values % block_values == 0,
+        "vperm cols: gs {gs} block {block_values} total {total_values}"
+    );
+    let vals_per_byte = 8 / bits as usize; // aq2: 4 значения/байт
+    anyhow::ensure!(block_values % vals_per_byte == 0, "vperm cols: упаковка");
+    let bytes_per_block = block_values / vals_per_byte;
+    let groups_per_block = block_values / gs as usize;
+    let sb_per_block = groups_per_block * 2; // scale-байт и bias-байт на блок
+    let n_heads = total_values / block_values;
+    let wrow = row_words as usize * 4;
+    let groups = total_values / gs as usize;
+    let srow = groups * 2;
+    let rc = row_count as usize;
+    let wb = 32usize;
+    let sb = wb + wrow * rc;
+    let bb = sb + srow * rc;
+    let mut out = blob.to_vec();
+    for r in 0..rc {
+        for dj in 0..n_heads {
+            let sh = vperm_src(dj);
+            let cdst = wb + r * wrow + dj * bytes_per_block;
+            let csrc = wb + r * wrow + sh * bytes_per_block;
+            out[cdst..cdst + bytes_per_block].copy_from_slice(&blob[csrc..csrc + bytes_per_block]);
+            let sdst = sb + r * srow + dj * sb_per_block;
+            let ssrc = sb + r * srow + sh * sb_per_block;
+            out[sdst..sdst + sb_per_block].copy_from_slice(&blob[ssrc..ssrc + sb_per_block]);
+            let bdst = bb + r * srow + dj * sb_per_block;
+            let bsrc = bb + r * srow + sh * sb_per_block;
+            out[bdst..bdst + sb_per_block].copy_from_slice(&blob[bsrc..bsrc + sb_per_block]);
+        }
+    }
+    Ok(out)
+}
+
+/// Permutation for f32[32] (per-head vectors: ssm_a, ssm_dt.bias).
+fn f32_perm_heads(blob: &[u8]) -> Result<Vec<u8>> {
+    anyhow::ensure!(blob.len() == VPERM_NV * 4, "f32 perm: {} B", blob.len());
+    let mut out = vec![0u8; blob.len()];
+    for j in 0..VPERM_NV {
+        let sh = vperm_src(j);
+        out[j * 4..j * 4 + 4].copy_from_slice(&blob[sh * 4..sh * 4 + 4]);
+    }
+    Ok(out)
+}
+
+/// ssm_conv1d f32 [4, 8192], flat[k + 4·ch]: permutation for v-channels 4096..8192.
+fn conv_perm_v(blob: &[u8]) -> Result<Vec<u8>> {
+    anyhow::ensure!(blob.len() == 4 * 8192 * 4, "conv perm: {} B", blob.len());
+    let mut out = blob.to_vec();
+    for dj in 0..VPERM_NV {
+        let sh = vperm_src(dj);
+        for d in 0..VPERM_HD {
+            for k in 0..4usize {
+                let dst = (k + 4 * (4096 + dj * VPERM_HD + d)) * 4;
+                let src = (k + 4 * (4096 + sh * VPERM_HD + d)) * 4;
+                out[dst..dst + 4].copy_from_slice(&blob[src..src + 4]);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Dispatch of V-permutation by target name (sectional MFAQ blob or raw f32).
+fn apply_vperm(target: &str, blob: Vec<u8>) -> Result<Vec<u8>> {
+    if target.contains("attn_qkv_gate") {
+        // [q 2048 | k 2048 | v 4096 | z 4096]: permutation for v-rows 4096..8192 and z-rows 8192..12288
+        aq_perm_rows(&blob, &[(4096, 8192), (8192, 12288)], VPERM_HD)
+    } else if target.contains("ssm_beta_alpha") {
+        // 64 rows = [beta 32 | alpha 32], 1 row per head
+        aq_perm_rows(&blob, &[(0, 32), (32, 64)], 1)
+    } else if target.contains("ssm_out") {
+        aq_perm_cols(&blob, 4096, VPERM_HD)
+    } else if target.ends_with("ssm_a") || target.contains("ssm_dt.bias") {
+        f32_perm_heads(&blob)
+    } else if target.contains("ssm_conv1d") {
+        conv_perm_v(&blob)
+    } else {
+        Ok(blob)
+    }
+}
+
+/// Does the target need V-permutation?
+fn needs_vperm(target: &str) -> bool {
+    target.contains("attn_qkv_gate")
+        || target.contains("ssm_beta_alpha")
+        || target.contains("ssm_out")
+        || target.ends_with("ssm_a")
+        || target.contains("ssm_dt.bias")
+        || target.contains("ssm_conv1d")
+}
+
+/// build_blob + V-permutation + mandatory interleave of AQ blobs (see aq_interleave).
 fn build_blob_mq(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
     let b = build_blob(ctx, e).with_context(|| format!("{}: build", e.target))?;
+    let b = if needs_vperm(&e.target) {
+        apply_vperm(&e.target, b).with_context(|| format!("{}: vperm", e.target))?
+    } else {
+        b
+    };
     if matches!(e.quant, "aq2" | "aq4" | "aq8") {
         aq_interleave(&b)
     } else {
@@ -491,12 +665,65 @@ fn verify(out_path: &Path, plan: &[PlanEntry], ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+/// In-place patch of an existing GGUF: only rewrite affected tensors
+/// (beta/alpha ordering, norm +1, V-permutation). Size is strictly guarded
+/// (all fixes preserve tensor shape), writes do not touch alignment padding.
+fn patch_in_place(out_path: &Path, plan: &[PlanEntry], ctx: &Ctx) -> Result<()> {
+    let f = std::fs::File::open(out_path)?;
+    let mm = unsafe { memmap2::Mmap::map(&f)? };
+    let raw: &[u8] = &mm;
+    let (tensors, data_start) = parse_gguf(raw)?;
+    let mut by_name: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (i, t) in tensors.iter().enumerate() {
+        by_name.insert(&t.name, i);
+    }
+    use std::io::{Seek, Write};
+    let mut wf = std::fs::OpenOptions::new().write(true).open(out_path)?;
+    let mut n_ok = 0usize;
+    for e in plan {
+        let fix = needs_vperm(&e.target) || matches!(e.transform, Transform::Norm)
+            || e.target.contains("ssm_beta_alpha"); // order fix is part of the plan
+        if !fix {
+            continue;
+        }
+        let Some(&i) = by_name.get(e.target.as_str()) else {
+            bail!("patch: tensor {} not present in GGUF", e.target);
+        };
+        let off = (data_start + tensors[i].data_off) as usize;
+        let end = if i + 1 < tensors.len() {
+            data_start + tensors[i + 1].data_off
+        } else {
+            raw.len() as u64
+        } as usize;
+        let got_len = end - off;
+        let want = build_blob_mq(ctx, e).with_context(|| format!("{}: build", e.target))?;
+        anyhow::ensure!(
+            want.len() == got_len,
+            "patch: {} size {} != file {} — shape changed, in-place impossible",
+            e.target,
+            want.len(),
+            got_len
+        );
+        wf.seek(std::io::SeekFrom::Start(off as u64))?;
+        wf.write_all(&want).with_context(|| format!("{}: write", e.target))?;
+        n_ok += 1;
+        if n_ok % 100 == 0 {
+            println!("  patch {n_ok} ...");
+        }
+    }
+    wf.flush()?;
+    println!("patch: {n_ok} tensors rewritten in-place → {}", out_path.display());
+    anyhow::ensure!(n_ok > 0, "patch: empty plan");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dir = PathBuf::from(args.first().context("usage: oqe_convert <lfo-dir> ...")?);
     let mut ref_gguf = None;
     let mut config = None;
     let mut out = None;
+    let mut patch = None;
     let mut limit: Option<usize> = None;
     let mut only: Option<String> = None;
     let mut verify_only = false;
@@ -506,16 +733,36 @@ fn main() -> Result<()> {
             "--ref" => { ref_gguf = Some(PathBuf::from(&args[i + 1])); i += 2; }
             "--config" => { config = Some(PathBuf::from(&args[i + 1])); i += 2; }
             "--out" => { out = Some(PathBuf::from(&args[i + 1])); i += 2; }
+            "--patch" => { patch = Some(PathBuf::from(&args[i + 1])); i += 2; }
             "--limit" => { limit = Some(args[i + 1].parse()?); i += 2; }
             "--only" => { only = Some(args[i + 1].clone()); i += 2; }
             "--verify" => { verify_only = true; i += 1; }
             _ => i += 1,
         }
     }
+    let config = config.context("--config")?;
+    if patch.is_some() {
+        // patch mode: plan without filters
+        let index_v: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("model.safetensors.index.json"))?)?;
+        let mut index = BTreeMap::new();
+        for (k, v) in index_v["weight_map"].as_object().context("wm")? {
+            index.insert(k.clone(), v.as_str().unwrap().to_string());
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.file_name().map(|n| n.to_string_lossy().ends_with(".safetensors") && n.to_string_lossy().starts_with("model-")).unwrap_or(false))
+            .collect();
+        files.sort();
+        let shards: Vec<Shard> = files.iter().map(|f| Shard::open(f).unwrap()).collect();
+        let specs = load_specs(&config)?;
+        let ctx = Ctx { shards, index, specs };
+        let plan = plan_all();
+        return patch_in_place(patch.unwrap().as_path(), &plan, &ctx);
+    }
     if !verify_only {
         ref_gguf = Some(ref_gguf.context("--ref")?);
     }
-    let config = config.context("--config")?;
     let out = out.context("--out")?;
 
     // контекст
@@ -694,4 +941,155 @@ fn main() -> Result<()> {
     }
     println!("n-gram таблица: [128, {ng_rows}] AQ4 gs=32 ({} GB)", ng_bytes / 1_000_000_000);
     Ok(())
+}
+#[cfg(test)]
+mod vperm_tests {
+    use super::*;
+
+    #[test]
+    fn vperm_is_bijection() {
+        let mut seen = [false; 32];
+        for j in 0..32 {
+            let s = vperm_src(j);
+            assert!(s < 32);
+            assert!(!seen[s], "дубль src({j})={s}");
+            seen[s] = true;
+            // слот jpaired с key-head j%16 должен получить HF-голову из группы j%16
+            assert_eq!(s / 2, j % 16);
+        }
+        assert!(seen.iter().all(|&x| x));
+    }
+
+    /// Фейковый MFAQ-блоб: bits=4, gs=64, row_words=8 (64 значения/строку),
+    /// строка r весов заполнена байтом r.
+    fn fake_mfq(rows: u64) -> Vec<u8> {
+        let hdr = oqe_conv::gguf_write::aq_header(4, 64, 8, rows);
+        let wrow = 8 * 4;
+        let srow = (64 / 64) * 2; // 1 группа → 2 B
+        let rc = rows as usize;
+        let mut v = hdr.to_vec();
+        for r in 0..rc {
+            v.extend(std::iter::repeat(r as u8).take(wrow));
+        }
+        for r in 0..rc {
+            v.extend(std::iter::repeat((0x40 + r) as u8).take(srow));
+        }
+        for r in 0..rc {
+            v.extend(std::iter::repeat((0x80u8.wrapping_add(r as u8))).take(srow));
+        }
+        v
+    }
+
+    #[test]
+    fn perm_rows_beta_alpha_like() {
+        // 64 строки, две половины по 32, блок=1 (ssm_beta_alpha-подобный)
+        let blob = fake_mfq(64);
+        let out = aq_perm_rows(&blob, &[(0, 32), (32, 64)], 1).unwrap();
+        let wrow = 32;
+        for j in 0..64 {
+            let half = if j < 32 { 0 } else { 32 };
+            let src = half + vperm_src(j - half);
+            assert_eq!(out[32 + j * wrow], src as u8, "строка {j}");
+        }
+    }
+
+    #[test]
+    fn perm_rows_qkv_gate_like() {
+        // регион на все 32 value-headы (блок = 128 строк), как v-зона attn_qkv_gate
+        let blob = fake_mfq(4096);
+        let out = aq_perm_rows(&blob, &[(0, 4096)], 128).unwrap();
+        let wrow = 32;
+        for dj in 0..32 {
+            let sh = vperm_src(dj);
+            for d in 0..128 {
+                assert_eq!(out[32 + (dj * 128 + d) * wrow], (sh * 128 + d) as u8);
+            }
+        }
+    }
+
+    #[test]
+    fn perm_cols_ssm_out_like() {
+        // bits=4, gs=64, row_words=512 (4096 значений), 3 строки
+        let hdr = oqe_conv::gguf_write::aq_header(4, 64, 512, 3);
+        let wrow = 512 * 4;
+        let groups = 4096 / 64; // 64
+        let srow = groups * 2;
+        let rc = 3;
+        let mut v = hdr.to_vec();
+        // коды: байт = (r, block) — блок 64 B (128 значений при 4 бит)
+        for r in 0..rc {
+            for b in 0..64 {
+                v.extend(std::iter::repeat((r * 64 + b) as u8).take(64));
+            }
+        }
+        for r in 0..rc {
+            for g in 0..groups {
+                v.extend_from_slice(&[g as u8, 0xF0 | (g as u8)]);
+            }
+        }
+        for r in 0..rc {
+            for g in 0..groups {
+                v.extend_from_slice(&[0x80 | (g as u8), 0x01]);
+            }
+        }
+        let out = aq_perm_cols(&v, 4096, 128).unwrap();
+        let bpb = 64; // байт на 128 значений (aq4)
+        let gpb = 2 * 2; // 2 группы × 2 B scales
+        for r in 0..rc {
+            for dj in 0..32 {
+                let sh = vperm_src(dj);
+                let cd = wrow * r + dj * bpb;
+                let cs = wrow * r + sh * bpb;
+                assert_eq!(&out[32 + cd..32 + cd + bpb], &v[32 + cs..32 + cs + bpb]);
+                let sd = wrow * rc + srow * r + dj * gpb;
+                let ss = wrow * rc + srow * r + sh * gpb;
+                assert_eq!(&out[32 + sd..32 + sd + gpb], &v[32 + ss..32 + ss + gpb]);
+                let bd = wrow * rc + srow * rc + srow * r + dj * gpb;
+                let bs = wrow * rc + srow * rc + srow * r + sh * gpb;
+                assert_eq!(&out[32 + bd..32 + bd + gpb], &v[32 + bs..32 + bs + gpb]);
+            }
+        }
+    }
+
+    #[test]
+    fn perm_f32_heads() {
+        let mut v = vec![0u8; 32 * 4];
+        for j in 0..32 {
+            v[j * 4..j * 4 + 4].copy_from_slice(&(j as u32).to_le_bytes());
+        }
+        let out = f32_perm_heads(&v).unwrap();
+        for j in 0..32 {
+            // сырые байты: целые как f32-биты — денормали, сравнение через as usize лжёт
+            let got = u32::from_le_bytes(out[j * 4..j * 4 + 4].try_into().unwrap());
+            assert_eq!(got, vperm_src(j) as u32);
+        }
+    }
+
+    #[test]
+    fn perm_conv_v_channels() {
+        // flat[k + 4ch], помечаем канал: ch-й канал = (ch, k) → байтовый паттерн
+        let mut v = vec![0u8; 4 * 8192 * 4];
+        for ch in 0..8192 {
+            for k in 0..4 {
+                let off = (k + 4 * ch) * 4;
+                v[off..off + 4].copy_from_slice(&(ch as u32).to_le_bytes());
+            }
+        }
+        let out = conv_perm_v(&v).unwrap();
+        for dj in 0..32 {
+            let sh = vperm_src(dj);
+            for d in 0..128 {
+                for k in 0..4 {
+                    let dst = (k + 4 * (4096 + dj * 128 + d)) * 4;
+                    let got = u32::from_le_bytes(out[dst..dst + 4].try_into().unwrap());
+                    assert_eq!(got, (4096 + sh * 128 + d) as u32);
+                }
+            }
+        }
+        // q/k каналы не тронуты
+        for ch in 0..4096 {
+            let dst = (0 + 4 * ch) * 4;
+            assert_eq!(u32::from_le_bytes(out[dst..dst + 4].try_into().unwrap()), ch as u32);
+        }
+    }
 }

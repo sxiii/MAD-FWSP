@@ -481,8 +481,52 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       сканов попадают до того, как запись маленьких gemm станет видимой;
       сами дампы были решающими, скаффолдинг остаётся на один
       подтвердительный прогон.
-- [ ] Осталось в E2: подтвердительный прогон (ktrace22 — ожидаем
-      "residual clean through all 40 layers" + связные первые токены),
+- [x] **ktrace22: чистый serve подтверждён** (2026-12-16): HTTP 200, 16
+      токенов, 48 tok/s prefill / 90 tok/s decode, `MAD_VERIFY: 911 tensors,
+      13.62 GiB, mismatches 0`, «prefill nanchk: residual clean through all
+      40 layers», все окна nan_first чистые. Ноль GPU-fault за всю NaN-сагу.
+      **НО output — несвязный мусор** («YYYYMYMYMYM提前提提前…» на 'Say hello
+      in exactly one word.' при temperature 0) — численно чисто, семантически
+      неверно.
+- [x] **ПРИЧИННА #3 найдена и исправлена: три конвенционных бага
+      конвертера** (gibberish ktrace22, 2026-12-16). Аудит `oqe-conv` против
+      авторитетных референсов (llama.cpp `conversion/qwen.py`
+      `_LinearAttentionVReorderBase` + `qwen4exp.py` `_SHARED_INPUT_MERGES`,
+      MAD-Engine `research/01-model-spec.md` §2.6 / `research/04` §194-197):
+      1. **beta/alpha перепутаны**: маппинг фьюзил `ssm_beta_alpha` как
+         `[in_proj_a | in_proj_b]`, но ядро читает строки 0..31 как **beta**
+         (`beta = sigmoid(b)`, где b — из `in_proj_b`; `in_proj_a` кормит
+         затвор `g = -exp(A_log)·softplus(a+dt_bias)`). При swaps: beta≡0.5
+         (in_proj_a≈0 const) и `decay = exp(softplus(3.4..4.5)·(-58..-130))
+         ≈ e^-238 ≈ 0` — state GDN обнулялся каждый токен. Фикс: порядок
+         источников `[b | a]`.
+      2. **У norm-гамм не было +1.0**: все HF-нормы LFO zero-centred
+         (замерено: `hc_norm` mean −0.06…−0.39, `q_norm` ≈0.3,
+         `ple.norm_key` ≈−0.08), а референсные конвертеры кладут `w+1`
+         (правило «Gemma zero-centred gammas»; единственное исключение
+         `linear_attn.norm` ≈0.95 — копируется как есть). Мы клали сырой `w`
+         → все attn/hc/ple-усиления схлопывались к 0. Фикс: новый
+         `Transform::Norm` (bf16→f32, +1.0) на всех norm-целях кроме
+         `ssm_norm`.
+      3. **Отсутствовала перестановка V-голов grouped→tiled**: HF группирует
+         value-heads по key-head (v-head h ↔ k-head h/2); ядро жёстко кодирует
+         `h = j % 16` (value head j ↔ key head j%16). Референсный конвертер
+         переставляет слот j ← HF-голова `(j%16)*2 + j/16` согласованно по
+         v-строкам qkv, строкам z, строкам beta/alpha, `ssm_a`, `ssm_dt.bias`,
+         v-каналам conv1d и столбцам `ssm_out`. Мы это пропускали → каждый
+         GDN-слой мешал v-головы с чужими k-головами. Фикс: `vperm_src` +
+         `aq_perm_rows`/`aq_perm_cols`/`f32_perm_heads`/`conv_perm_v` в
+         `oqe_convert.rs` (6 юнит-тестов, все зелёные).
+      Применено через новый режим `--patch` (in-place, size-guarded, mmap):
+      **313 тензоров перезаписано** (30×6 GDN + 120 слойных норм + 40
+      full-attn/indexer норм + 9 MTP + 3 PLE + 1 output_hc_norm), затем
+      полный `--verify`: **911 OK, 0 FAIL** — файл теперь в точности равен
+      исправленному плану. Также перепроверены как ПРАВИЛЬНЫЕ (без изменений):
+      `attn_qkv_gate = [qkv|z]` blocked, conv1d байт-идентичный squeeze
+      (`[8192,1,4]` ≡ `[4,8192]` при k внутренним), `hc_*_down_inject =
+      [down; inject]` (тронк + MTP), indexer `[:512]→q, [512:]→k`, `eh_proj`
+      почлонный `[emb|hidden]` concat, `attn_q` per-head q|gate passthrough.
+- [ ] Осталось в E2: GPU-smoke на ktrace23 (ожидает связный output теперь),
       затем режим без sync (реперезентативный), проверка связного output
       на 5 промптах + parity с candle-оракулом (64 токена, L2 < 0.5%)
 

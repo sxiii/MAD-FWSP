@@ -485,9 +485,53 @@ FWSP spec.
       (`ba:ok`/`gdn_out:ok` while dumps showed NaN) — likely scan reads landing
       before small gemms' writes are visible; the dumps themselves were
       definitive, and the scaffolding stays for one confirmation run.
-- [ ] Remaining E2 work: confirmation run (ktrace22 — expect
-      "residual clean through all 40 layers" + coherent first tokens), then
-      non-sync (representative mode), coherent-output check on 5 prompts +
+- [x] **ktrace22: clean serve confirmed** (2026-12-16): HTTP 200, 16 tokens,
+      48 tok/s prefill / 90 tok/s decode, `MAD_VERIFY: 911 tensors, 13.62 GiB,
+      mismatches 0`, "prefill nanchk: residual clean through all 40 layers",
+      all nan_first windows clean. Zero GPU faults across the whole NaN saga.
+      **BUT the output was incoherent gibberish** («YYYYMYMYMYM提前提提前…» for
+      'Say hello in exactly one word.' at temperature 0) — numerically clean,
+      semantically wrong.
+- [x] **ROOT CAUSE #3 found and fixed: three converter convention bugs**
+      (ktrace22 gibberish, 2026-12-16). Audited `oqe-conv` against the
+      authoritative references (llama.cpp `conversion/qwen.py`
+      `_LinearAttentionVReorderBase` + `qwen4exp.py` `_SHARED_INPUT_MERGES`,
+      MAD-Engine `research/01-model-spec.md` §2.6 / `research/04` §194-197):
+      1. **beta/alpha swapped**: mapping fused `ssm_beta_alpha` as
+         `[in_proj_a | in_proj_b]`, but the engine reads rows 0..31 as
+         **beta** (`beta = sigmoid(b)` where b comes from `in_proj_b`;
+         `in_proj_a` feeds the gate `g = -exp(A_log)·softplus(a+dt_bias)`).
+         With the swap: beta≡0.5 (in_proj_a≈0 const) and
+         `decay = exp(softplus(3.4..4.5)·(-58..-130)) ≈ e^-238 ≈ 0` — the GDN
+         state was zeroed every token. Fixed: sources order `[b | a]`.
+      2. **norm gammas missing +1.0**: all LFO HF norms are zero-centred
+         (measured: `hc_norm` mean −0.06…−0.39, `q_norm` ≈0.3,
+         `ple.norm_key` ≈−0.08) and the reference converters store `w+1`
+         ("Gemma zero-centred gammas" rule; sole exception
+         `linear_attn.norm` ≈0.95, copied raw). We stored raw `w` → every
+         attention/hc/ple gain collapsed toward 0. Fixed: new
+         `Transform::Norm` (bf16→f32, +1.0) on all norm targets except
+         `ssm_norm`.
+      3. **missing V-head permutation grouped→tiled**: HF groups value heads
+         by key head (v-head h ↔ k-head h/2); the engine hardcodes
+         `h = j % 16` (value head j ↔ key head j%16). The reference converter
+         permutes slot j ← HF head `(j%16)*2 + j/16` consistently across
+         qkv v-rows, z rows, beta/alpha rows, `ssm_a`, `ssm_dt.bias`, conv1d
+         v-channels and `ssm_out` columns. We skipped it → every GDN layer
+         mixed v-heads with the wrong k-heads. Fixed: `vperm_src` +
+         `aq_perm_rows`/`aq_perm_cols`/`f32_perm_heads`/`conv_perm_v` in
+         `oqe_convert.rs` (6 unit tests, all green).
+      Applied via new `--patch` mode (in-place, size-guarded, mmap): **313
+      tensors rewritten** (30×6 GDN + 120 layer norms + 40 full-attn/indexer
+      norms + 9 MTP + 3 PLE + 1 output_hc_norm), then full `--verify`:
+      **911 OK, 0 FAIL** — the file now equals the corrected plan exactly.
+      Also re-checked as CORRECT (no change needed): `attn_qkv_gate = [qkv|z]`
+      blocked, conv1d byte-identical squeeze (`[8192,1,4]` ≡ `[4,8192]` with
+      k innermost), `hc_*_down_inject = [down; inject]` (trunk + MTP),
+      indexer `[:512]→q, [512:]→k`, `eh_proj` per-row `[emb|hidden]` column
+      concat, `attn_q` per-head q|gate passthrough.
+- [ ] Remaining E2 work: GPU smoke on ktrace23 (expect coherent output now),
+      then non-sync (representative mode), coherent-output check on 5 prompts +
       candle-oracle parity (64 tokens, L2 < 0.5%)
 
 **Doing:**
