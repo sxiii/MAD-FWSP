@@ -878,7 +878,19 @@ kernel for AQ8`; fused hyper-connection миксер знает только Q8_
 generic `mv_aq`, AQ-aware); fused AQ-кернелы — TODO на производительность.
 Скрипт укреплён: VRAM-префлайт (≥15 GiB свободно, понятный fail),
 watchdog смерти сервера, стоп после 20 health-отказов подряд.
-**Повторный прогон ожидается** (нужна свободная карта — прод :18090 держит ~23.3 GB).
+**Второй soak-прогон (HC_PLAIN): FAIL — chat #1 → HTTP 500 "the engine thread
+is gone", health 503, без паники.** Два раунда DIAG-маяков в вендоренном
+движке (vendor 3484072, 7425376) локализовали виновника: **баг vendored
+MAD-Engine в `engine_worker/jobs.rs`** — `if let Some(Command::ReloadPle{..})
+= next.take()` вычисляет `take()` первым; на ленивой загрузке `next` нёс
+`Some(Gen)`, паттерн не совпал, и джоб (вместе с ChatSink) молча дропался:
+`stopped=true` → 503, HTTP 500, движок застревал в `rx.recv()`. Прод Qwen4
+этого не видел (preload: `next=None`, Gen приходит через `rx.recv()`).
+**Фикс (vendor 755b31e):** смотрим через `matches!(next.as_ref(), ..)` до
+`take()`. `debug-lfo-chat.sh` теперь опрашивает /health до 90 с (старый
+фиксированный `sleep 8` убивал холодный старт). DIAG-маяки останутся до
+прохождения soak. **Повторный soak-прогон ожидается** (нужна свободная
+карта — прод :18090 держит ~23.4 GB).
 
 ---
 

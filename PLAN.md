@@ -872,7 +872,19 @@ further checks fail in cascade. **Fix:** soak now exports `HC_PLAIN=1`
 (unfused mixer path — generic `mv_aq`, AQ-aware); fused AQ kernels are a
 performance TODO. Script hardened: VRAM preflight (≥15 GiB free, clear
 fail), server-death watchdog, abort after 20 consecutive health failures.
-**Re-run pending** (needs the card free — production on :18090 holds ~23.3 GB).
+**Second soak run (HC_PLAIN): FAIL — chat #1 → HTTP 500 "the engine thread is
+gone", health 503, no panic.** Two rounds of DIAG beacons in the vendored
+engine (vendor commits 3484072, 7425376) pinpointed it: **vendored MAD-Engine
+bug in `engine_worker/jobs.rs`** — `if let Some(Command::ReloadPle{..}) =
+next.take()` evaluates `take()` first; on the lazy-load path `next` held
+`Some(Gen)`, the pattern failed, and the job (with its ChatSink) was dropped
+silently: `stopped=true` → 503, HTTP 500, engine parked in `rx.recv()`. Prod
+Qwen4 never hit it (preload: `next=None`, Gen arrives via `rx.recv()`).
+**Fix (vendor 755b31e):** peek with `matches!(next.as_ref(), ..)` before
+`take()`. `debug-lfo-chat.sh` also now polls /health up to 90 s (cold-cache
+startup was killed by the old fixed `sleep 8`). DIAG beacons stay in until
+the soak passes. **Soak re-run pending** (needs the card free — production
+on :18090 holds ~23.4 GB).
 
 ---
 
