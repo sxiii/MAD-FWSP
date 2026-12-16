@@ -11,6 +11,27 @@ Programming, aka *bounded packed-weight nudging / atomic tuning*).
 | **Plan** | [PLAN.md](PLAN.md) | [PLAN.ru.md](PLAN.ru.md) |
 | **Docs** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 summaries inside each page |
 
+## How this project came to life
+
+Whenever I see a smart and interesting idea I immediately want to follow it,
+and I found this concept of FWSP (Forward Weight-Space Programming) and
+immediately realized its potential. Surfing the web I also found the
+LittleFluffyOwl HF repo, where the author explained not only why FWSP is a
+good idea but also his motivation for developing this project. I'll quote his
+motivation text a little, as it's important — you can read the original and
+the rest [here](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B/blob/main/Motivation.md):
+
+>> **Why this project exists**
+>>
+>> I am frustrated with centrally hosted commercial models that can fail a task without saying what happened. I want local, inspectable, reversible tools that do not quietly betray or backstab the operator, hide earlier failure, assert overconfidently that nothing was wrong, discard relevant context, reject a considered position merely because it is not status quo, or make status quo itself the standard of validity.
+>>
+>> I want a system that says what it attempted, what it checked, what it could not check, what failed, what changed, what was reverted, what remains unknown, and what evidence would be needed. A first mistake or disagreement can be corrected; later claims that no mistake occurred must not rest on confidence, repetition, authority, emotion, popularity, incumbency, or silence.
+>>
+>> This is a statement of personal motivation, not proof about every provider or a claim that any named institution, demographic group, source, model, or person is purely right, purely wrong, or purely pure.
+
+The only place where I disagree with the author is writing the concept using
+Python ;) Just a personal preference — so this repo is all-Rust.
+
 ## In a nutshell
 
 - Transformer (~35B, `qwen4_moe`) — oQe/MLX-quant → MAD-Engine GGUF format
