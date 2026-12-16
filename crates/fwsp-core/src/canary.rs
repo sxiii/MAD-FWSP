@@ -57,7 +57,7 @@ fn split_url(url: &str) -> Result<(String, u16, String)> {
     Ok((
         host.to_string(),
         port.parse()?,
-        if path.is_empty() { "/".into() } else { format!("/{path}") },
+        if path.is_empty() { "/v1/chat/completions".into() } else { format!("/{path}") },
     ))
 }
 
@@ -104,6 +104,8 @@ mod tests {
     #[test]
     fn split_url_forms() {
         assert_eq!(split_url("http://127.0.0.1:18091/v1/chat/completions").unwrap(), ("127.0.0.1".into(), 18091, "/v1/chat/completions".into()));
-        assert_eq!(split_url("http://localhost:1/").unwrap(), ("localhost".into(), 1, "/".into()));
+        assert_eq!(split_url("http://localhost:1/").unwrap(), ("localhost".into(), 1, "/v1/chat/completions".into()));
+        // пустой путь по умолчанию — chat-completions, не корень (иначе 405)
+        assert_eq!(split_url("http://127.0.0.1:18093").unwrap(), ("127.0.0.1".into(), 18093, "/v1/chat/completions".into()));
     }
 }

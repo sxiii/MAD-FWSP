@@ -74,7 +74,7 @@ IDS=$(curl -s -m 30 -X POST "http://127.0.0.1:$PORT/tokenize" -H 'Content-Type: 
     -d "$(python3 -c 'import json,sys; print(json.dumps({"content": sys.argv[1]}))' "$LOOP_TEXT")" \
     | python3 -c 'import json,sys; print(",".join(map(str, json.load(sys.stdin)["tokens"])))')
 [[ -n "$IDS" ]] && ok "tokenize: $(awk -F, '{print NF}' <<< "$IDS") токенов" || { bad "tokenize"; }
-"$FWSP" ple-turn "$D/sandbox.plegg" --tokens "$IDS" --loop >"$D/plan.json" 2>"$D/plan.err"
+"$FWSP" ple-turn "$D/sandbox.plegg" --tokens "$IDS" --loop --blend 0.5 >"$D/plan.json" 2>"$D/plan.err"
 LD=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["loop_detected"])' "$D/plan.json")
 [[ "$LD" == "True" ]] && ok "loop_detected=true в плане" || bad "loop_detected=$LD"
 
