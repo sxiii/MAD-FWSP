@@ -323,6 +323,19 @@ FWSP spec.
       execution reads step-buffer words before the host writes them —
       stale-input artifact suspected; next run is non-sync, where the
       `mtp draft` dumps show the true sampler outputs).
+- [x] **NaN localised to the trunk window** (ktrace7/8, 2026-12-16):
+      non-sync run confirms the empty MTP drafts and the clean engine error
+      ("bad token 0xffffffff at pos 28") — the guards work, no GPU fault,
+      desktop survives. A `MAD_KTRACE` NaN probe now shows: PLE rows clean
+      (absmax 0.918), `res_final` all-NaN, logits all-NaN → the poison is
+      born inside the trunk layers of the first verify window, PLE and the
+      sampler are ruled out. Since LFO's AQ weights are decoded by MAD-FWSP
+      kernels that were never parity-tested end-to-end, a wrong scale/bias
+      offset reading code bytes as bf16 (~1/256 inf/NaN per word) is the
+      prime suspect. Next: a `nan_check.comp` kernel flags, per layer block
+      (tag = layer×2 + side, head = 80), the first residual checkpoint that
+      holds a NaN — one more run names the exact layer and kernel family
+      (vendor 02f0fb1).
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 
