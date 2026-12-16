@@ -1,0 +1,14 @@
+[package]
+name = "loopguard"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+name = "loopguard"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
