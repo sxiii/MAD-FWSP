@@ -229,9 +229,31 @@ FWSP spec.
       (ssm_out/hc_*_up were mislabelled aq4 in the plan); split KV keys
       overridden in extra KV; ple_value dims [2048,2048]; full file
       regenerated + `--verify` 911/911 again
-- [ ] Remaining E2 work: engine-side call sites (`ty.row_bytes` in
-      gemm/moe/mixer/hc/shortlist → tensor-aware; hard-coded Q5_K/base-model
-      asserts in PLE/weights), n-gram AQ4 sidecar, smoke vs oracle
+**Done (part 2, 2026-12-16) — AQ GPU path in the engine:**
+- [x] Kernels: `dq_aq2/4/8.comp` (prefill dense decode), `gemm_exp_aq2/4.comp`
+      (MoE prefill), `mv_aq.comp` (matvec: unit = 16 weights, AQ_BITS spec
+      constant id 5), `embed_aq.comp` (token embedding, bits via spec id 0,
+      built for 4 and 8); shared decoders `inc/w16_aq.glsl` (16 columns for
+      dq/gemm_exp; group_size derived inside GLSL from row_bytes and K) and
+      `inc/unit_aq.glsl`
+- [x] `rb` plumbing: Mat structs carry row-bytes (`rb`) from `DeviceTensor`;
+      `mv.record/record_batch` and `record_decode` take an `rb` parameter;
+      AQ-aware strides across the prefill modules (28 call sites, 12 files)
+- [x] `PleW`: conv1d must be F16 [4, 8192] → converter now emits it (new
+      `"f16"` blob kind, bf16→f16 round-nearest-even); `token_embd` accepted
+      as Q5_K | AQ4 | AQ8 (actual model: embed and lm_head are **AQ8**,
+      plan labels corrected — mapping.rs NOTEs silenced for MTP/embed too)
+- [x] GGUF regenerated; `--verify` **911 OK / 0 FAIL**; `aq_parity`:
+      PARITY OK on (2,64),(4,64),(8,64),(8,128)
+- Smoke load exposed the two remaining gates (part 3): `verify::check` is
+  hard-coded to the Qwen4 UD-IQ4_XS layout (needs `general.file_type`,
+  a `Layout` variant and an LFO census/mismatch table), and the n-gram
+  sidecar demands two shards with a fixed `[128, 160_003_584]` IQ4_NL/BF16
+  table in shard 2
+
+- [ ] Remaining E2 work: LFO layout acceptance in `verify`/`Config`,
+      n-gram AQ4 sidecar + geometry adaptation (`ngram.rs`, PLE gather),
+      smoke load, then smoke vs oracle
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot

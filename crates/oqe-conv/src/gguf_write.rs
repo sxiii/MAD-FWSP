@@ -28,6 +28,7 @@ pub fn aq_type_id(quant: &str) -> Result<u32> {
         "aq4" => AQ4,
         "aq8" => AQ8,
         "f32" => F32,
+        "f16" => 1,
         "bf16" => BF16,
         other => anyhow::bail!("неизвестный квант {other}"),
     })

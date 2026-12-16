@@ -222,9 +222,30 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       (ssm_out/hc_*_up были ошибочно aq4 в плане); split-KV переопределены
       в доп. KV; dims ple_value [2048,2048]; файл перегенерирован +
       `--verify` 911/911 повторно
-- [ ] Осталось в E2: call-sites движка (`ty.row_bytes` в
-      gemm/moe/mixer/hc/shortlist → tensor-aware; хардкод Q5_K/assert'ы
-      базовой модели в PLE/weights), n-gram AQ4 sidecar, смоук против оракула
+**Готово (часть 2, 2026-12-16) — AQ GPU-путь в движке:**
+- [x] Шейдеры: `dq_aq2/4/8.comp` (prefill dense decode), `gemm_exp_aq2/4.comp`
+      (MoE prefill), `mv_aq.comp` (matvec: unit = 16 весов, AQ_BITS spec
+      constant id 5), `embed_aq.comp` (token embedding, bits через spec id 0,
+      собирается под 4 и 8 бит); общие декодеры `inc/w16_aq.glsl` (16 колонок
+      для dq/gemm_exp; group_size выводится внутри GLSL из row_bytes и K) и
+      `inc/unit_aq.glsl`
+- [x] rb-plumbing: Mat-структуры несут row-bytes (`rb`) из `DeviceTensor`;
+      `mv.record/record_batch` и `record_decode` получили параметр `rb`;
+      AQ-aware stride по prefill-модулям (28 call-sites, 12 файлов)
+- [x] `PleW`: conv1d обязан быть F16 [4, 8192] → конвертер теперь пишет его
+      (новый blob-kind `"f16"`, bf16→f16 round-nearest-even); `token_embd`
+      принимается как Q5_K | AQ4 | AQ8 (фактическая модель: embed и lm_head —
+      **AQ8**; метки плана исправлены, NOTE-шум в mapping.rs убран)
+- [x] GGUF перегенерирован; `--verify` **911 OK / 0 FAIL**; `aq_parity`:
+      PARITY OK на (2,64),(4,64),(8,64),(8,128)
+- Смоук-загрузка обнажила два оставшихся шлюза (часть 3): `verify::check`
+  захардкожен под Qwen4 UD-IQ4_XS (нужны `general.file_type`, вариант
+  `Layout` и LFO-census/mismatch-таблица), и n-gram sidecar требует два
+  шарда с фиксированной таблицей `[128, 160_003_584]` IQ4_NL/BF16 в шарде 2
+
+- [ ] Осталось в E2: приёмка LFO-layout в `verify`/`Config`, n-gram AQ4
+      sidecar + адаптация геометрии (`ngram.rs`, PLE gather), смоук-загрузка,
+      затем смоук против оракула
 
 **Делаем:**
 - [ ] Загрузчик sidecar `*.plegg`: mmap,resident-fraction, LRU-кэш горячих

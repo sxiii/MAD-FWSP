@@ -108,6 +108,56 @@ fn bf16_bytes_to_f32(b: &[u8]) -> Vec<u8> {
     out
 }
 
+/// bf16 → f16 (round-nearest-even; точен, когда экспонента в диапазоне f16).
+fn bf16_to_f16(b: u16) -> u16 {
+    let f = f32::from_bits((b as u32) << 16);
+    let bits = f.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32;
+    let man = bits & 0x7fffff;
+    if exp == 255 {
+        return sign | 0x7c00 | u16::from(man != 0) * 0x200;
+    }
+    let e = exp - 127 + 15;
+    if e >= 31 {
+        return sign | 0x7c00; // overflow → inf
+    }
+    if e > 0 {
+        let mut m = man >> 13;
+        let rem = man & 0x1fff;
+        if rem > 0x1000 || (rem == 0x1000 && (m & 1) != 0) {
+            m += 1;
+        }
+        let mut ee = e;
+        if m == 0x400 {
+            m = 0;
+            ee += 1;
+        }
+        return sign | ((ee as u16) << 10) | (m as u16);
+    }
+    if e < -10 {
+        return sign; // слишком мало → ±0
+    }
+    let full = man | 0x800000;
+    let shift = (1 - e) as u32 + 13;
+    let mut m = full >> shift;
+    let rem = full & ((1u32 << shift) - 1);
+    let half = 1u32 << (shift - 1);
+    if rem > half || (rem == half && (m & 1) != 0) {
+        m += 1;
+    }
+    sign | m as u16
+}
+
+fn bf16_bytes_to_f16(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len());
+    for c in b.chunks(2) {
+        let w = u16::from_le_bytes([c[0], c[1]]);
+        out.extend_from_slice(&bf16_to_f16(w).to_le_bytes());
+    }
+    out
+}
+
 /// Сборка blob для записи плана.
 fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
     match &e.transform {
@@ -118,6 +168,10 @@ fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
                     let raw = ctx.blob(&e.sources[0])?;
                     // источники f32-целей в LFO — BF16
                     Ok(bf16_bytes_to_f32(&raw))
+                }
+                "f16" => {
+                    let raw = ctx.blob(&e.sources[0])?;
+                    Ok(bf16_bytes_to_f16(&raw))
                 }
                 other => bail!("{}: квант {other} не реализован", e.target),
             }

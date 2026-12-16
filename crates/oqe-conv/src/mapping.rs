@@ -259,7 +259,8 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             target: format!("blk.{i}.ple_conv1d.weight"),
             sources: vec![hf_layer(1, "ple.conv1d.weight")],
             transform: Transform::Direct { transpose: true },
-            quant: "f32",
+            // Движок требует F16 [4, 8192] (assert в PleW::from_weights).
+            quant: "f16",
             dims: vec![4, 8192],
         });
     }
@@ -311,7 +312,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
             target: format!("blk.40.{target}"),
             sources: vec![src.clone()],
             transform: Transform::Defuse { source: src.clone(), parts: vec![("p".into(), rows)] },
-            quant: "aq8",
+            quant: "aq4",
             dims,
         });
     }
@@ -375,7 +376,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
             target: format!("blk.40.hc_{which}_up.weight"),
             sources: vec![m(&format!("{p}.input_mix_weight_up.weight"))],
             transform: Transform::Direct { transpose: true },
-            quant: "aq2",
+            quant: "aq4",
             dims: vec![256, 8192],
         });
         out.push(PlanEntry {
@@ -385,7 +386,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
                 m(&format!("{p}.block_inject_weight.weight")),
             ],
             transform: Transform::FuseRows { sources: vec![] },
-            quant: "aq2",
+            quant: "aq4",
             dims: vec![8192, 260],
         });
         out.push(PlanEntry {
@@ -403,7 +404,7 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
         sources: vec!["mtp.fc_embedding.weight".into(), "mtp.fc_hidden.weight".into()],
         // fusion по k (внутреннему) измерению: [4096, 2048], k = emb|hidden
         transform: Transform::FuseRows { sources: vec![] },
-        quant: "aq8",
+        quant: "aq4",
         dims: vec![4096, 2048],
     });
     for (target, src) in [
@@ -423,14 +424,14 @@ pub fn plan_mtp() -> Vec<PlanEntry> {
         target: "blk.40.nextn.hc_head_up.weight".into(),
         sources: vec!["mtp.hyper_connection_mixer.input_mix_weight_up.weight".into()],
         transform: Transform::Direct { transpose: true },
-        quant: "aq8",
+        quant: "aq4",
         dims: vec![256, 8192],
     });
     out.push(PlanEntry {
         target: "blk.40.nextn.hc_head_down.weight".into(),
         sources: vec!["mtp.hyper_connection_mixer.input_mix_weight_down.weight".into()],
         transform: Transform::Direct { transpose: true },
-        quant: "aq8",
+        quant: "aq4",
         dims: vec![8192, 256],
     });
 
@@ -445,10 +446,10 @@ pub fn plan_all() -> Vec<PlanEntry> {
     out.extend(plan_mtp());
     // глобальные тензоры
     let glob = [
-        ("token_embd.weight", "language_model.model.embed_tokens.weight", "aq4", vec![2048, 248320]),
-        ("output.weight", "language_model.lm_head.weight", "aq4", vec![2048, 248320]),
+        ("token_embd.weight", "language_model.model.embed_tokens.weight", "aq8", vec![2048, 248320]),
+        ("output.weight", "language_model.lm_head.weight", "aq8", vec![2048, 248320]),
         ("output_hc_up.weight", "language_model.model.hyper_connection_mixer.input_mix_weight_up.weight", "aq8", vec![256, 8192]),
-        ("output_hc_down.weight", "language_model.model.hyper_connection_mixer.input_mix_weight_down.weight", "aq4", vec![8192, 256]),
+        ("output_hc_down.weight", "language_model.model.hyper_connection_mixer.input_mix_weight_down.weight", "aq8", vec![8192, 256]),
         ("output_hc_norm.weight", "language_model.model.hyper_connection_mixer.hc_norm.weight", "f32", vec![8192]),
     ];
     for (target, src, quant, dims) in glob {
