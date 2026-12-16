@@ -405,7 +405,9 @@ FWSP spec.
       (`nan_freeze`: leading-NaN run, finite count, first bad index, head
       values) — vendor 60d9a62. That pattern separates "kernel writes garbage
       everywhere" (systematic) from "a foreign kernel overwrites the scratch"
-      (localized poison).
+      (localized poison). The ktrace15 freeze was silently skipped — the
+      window runs on its own `wscratch` arena — fixed, and `nan_check` now
+      also records the first bad element index per slot (`nan_idx` line).
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 
