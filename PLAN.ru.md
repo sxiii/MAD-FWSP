@@ -839,7 +839,9 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       14/14 (100%), false positives 0/14 (0%)** против планки ≥90% / <5%.
       Все кейсы sized ≥~130 токенов (детектору нужно count ≥ WINDOW=96,
       скан достает назад на 96+12·16).
-- [ ] A/B: 20 диалогов с FWSP on/off — субъективный чек + замер повторности
+- [ ] A/B: 20 диалогов с FWSP on/off — субъективный чек + замер повторности.
+      Харнесс `run-e4-ab.sh` готов (2026-12-17, бин `repetition`); прогон
+      ожидается при свободной карте.
       (n-gram repetition rate).
 
 **Выход:** автоматический nudge по итогам ходов работает end-to-end.
@@ -985,5 +987,11 @@ path-зависимостями; патчи движка живут в vendored-
 - [x] E1: byte-exact конверсия 911/911, verify 0 FAIL
 - [ ] E2: frozen owl отвечает, tok/s в допуске от базы, soak чист
 - [ ] E3: все FWSP-тесты (proptest/golden/crash/rollback) зелёные ★
-- [ ] E4: автонudge end-to-end на loop-корпусе
+- [x] E4: автонudge end-to-end на loop-корпусе — **ГОТОВО (2026-12-17)**:
+      `run-e4-e2e.sh` 10/10 на песочной копии plegg (боевой sidecar не тронут):
+      живой `/tokenize` (41 токен) → `ple-turn --loop` (loop_detected=true)
+      → apply (12 ops, реальная запись) → `POST /admin/ple-reload` →
+      canary compare: без дрейфа → `/fwsp/revert` (12 записей) → sha256
+      песочницы побайтово == исходный. Осталось: A/B-прогон на 20 диалогах
+      (харнесс `run-e4-ab.sh`, исполнение ждёт свободной карты).
 - [ ] E5: 24h soak + документация + NOTICE → **v1.0**

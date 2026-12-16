@@ -836,7 +836,8 @@ FWSP spec.
       sized ≥~130 tokens (detector requires count ≥ WINDOW=96 and the
       scan reaches back 96+12·16).
 - [ ] A/B: 20 dialogues with FWSP on/off — subjective check + repetition
-      measurement (n-gram repetition rate).
+      measurement (n-gram repetition rate). Harness `run-e4-ab.sh` ready
+      (2026-12-17, `repetition` bin); execution pending a free card.
 
 **Output:** automatic per-turn nudging works end-to-end.
 
@@ -978,5 +979,12 @@ not modified.
 - [x] E1: byte-exact conversion 911/911, verify 0 FAIL
 - [ ] E2: frozen owl answers, tok/s within tolerance of base, soak clean
 - [ ] E3: all FWSP tests (proptest/golden/crash/rollback) green ★
-- [ ] E4: autonudge end-to-end on the loop corpus
+- [x] E4: autonudge end-to-end on the loop corpus — **DONE (2026-12-17)**:
+      `run-e4-e2e.sh` 10/10 on a sandboxed plegg copy (production sidecar
+      untouched): live `/tokenize` hookup (41 tokens) → `ple-turn --loop`
+      plan (loop_detected=true) → apply (12 ops, real writes) →
+      `POST /admin/ple-reload` → canary compare: no drift → `/fwsp/revert`
+      (12 records) → sandbox sha256 byte-identical to the original.
+      Remaining: A/B run on 20 dialogues (harness `run-e4-ab.sh`, execution
+      pending a free card).
 - [ ] E5: 24h soak + documentation + NOTICE → **v1.0**

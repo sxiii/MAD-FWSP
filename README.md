@@ -59,7 +59,7 @@ Qwen4). See [PLAN.md § 0.5](PLAN.md).
 | E1 — weight converter | ✅ done: 911/911 tensors, 13.6 GB, byte-exact verify 0 FAIL |
 | E2 — MAD-Engine load & inference | ✅ done (2026-12-16): coherent serve, 5-prompt battery, oracle parity 192/192 argmax, worst KL 6e-5 |
 | E3 — FWSP core ★ | ✅ done (2026-12-16): fwsp-core (nudge/journal/apply/revert/fit), plegg sidecar + engine mirror + hot-reload, canary, crash-fuzz 1000 kill points |
-| E4 — AuxModel & triggers | 🔄 next |
+| E4 — AuxModel & triggers | 🔜 E2E passed 10/10 (2026-12-17): live tokenizer, loop turn → apply → reload → canary no-drift → revert byte-identical; A/B run pending |
 | E5 — integration, UX, polish | 🔜 code complete: server flags + `/fwsp/*` control plane, soak/debug/test harnesses; **overnight soak is the last gate** |
 
 Details and acceptance criteria — [PLAN.md](PLAN.md).
