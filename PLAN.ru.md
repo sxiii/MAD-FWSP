@@ -753,9 +753,24 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       PID (`M=... && server &` делает `$!` PIDом субшелла — ребёнок
       llama-server выживает; писать отдельной строкой или убивать ребёнка
       явно).
-- [ ] Перенести логику `aux_nudge_turn`: конец хода → выборка ≤16 строк,
-      `loop_detected` (выход loopguard), `Donor_Target`, `Max_Sequence`
-      — Rust-порт по Ada-исходникам.
+- [x] Перенести логику `aux_nudge_turn` — ГОТОВО (2026-12-16): новый модуль
+      `fwsp-core::auxturn` — 1:1 порт построчного контракта Ada
+      `Select_Positions` / `Dedup` / `Donor_Target` / `Blend_Row` /
+      `Repel_Row`: закончившийся ход → равномерная выборка ≤16 позиций из
+      ≤65536 id (`Max_Sequence`, обрезка) → dedup первое-вхождение (донор =
+      среднее ДРУГИХ строк, дубль считал бы себя дважды) → decode
+      1024-значных латент из чекпойнта AuxModel → донор = mean(others) →
+      `loop_detected ? Repel_Row (1+β)v−βd : Blend_Row (1−β)v+βd` (β=0.02
+      авто) → ops `Mode::Values` для `apply::run_turn` (dry-run по
+      умолчанию, journal-first, kill-switch `FWSP_AUTO_APPLY`);
+      `Valid < 2` → без ops. CLI: `fwsp aux-turn <ckpt> --tokens id,id,...
+      [--loop] [--blend B] [--prefix P]` печатает план-JSON для
+      `fwsp aux` (dry) / `fwsp aux-apply`. 6 юнит-тестов (равномерность и
+      cap позиций, dedup, среднее донора, формулы blend+repel против
+      nudge::, обрезка 70k id, <2 строк → пусто). **Живой тест: 40 id на
+      реальном чекпоинте эмбеддера → 16 равномерно разложенных строк,
+      dry-run `fwsp aux` → все 16 "unchanged" при blend 0.02 (корректно по
+      спеке на реальных данных), applied=0, без ошибок.**
 - [ ] Guard-слои: context_memory, embed_memo — что критично для
      FWSP-качества, остальное отложить.
 - [ ] Связать выход loopguard → `fwsp ple-apply` → `/admin/ple-reload`

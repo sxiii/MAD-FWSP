@@ -90,6 +90,50 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| default_journal(&arg));
 
     match cmd {
+        // aux-turn: конец хода → ≤16 ops (Blend/Repel через Donor_Target mean)
+        // → план-JSON для `fwsp aux` (dry) / `fwsp aux-apply`.
+        "aux-turn" => {
+            let tokens_s = arg_opt(&args, "--tokens").context("--tokens id,id,...")?;
+            let token_ids: Vec<u32> = tokens_s
+                .split(',')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().parse::<u32>().context("token id не число"))
+                .collect::<Result<Vec<_>>>()?;
+            anyhow::ensure!(!token_ids.is_empty(), "--tokens пуст");
+            let prefix = arg_opt(&args, "--prefix");
+            let blend: f64 = arg_opt(&args, "--blend")
+                .map(|s| s.parse().context("blend не число"))
+                .transpose()?
+                .unwrap_or(fwsp_core::auxturn::BLEND_AUTO);
+            let loop_detected = args.iter().any(|a| a == "--loop");
+            let turn = fwsp_core::auxturn::plan_aux_turn(
+                std::path::Path::new(&arg),
+                prefix.as_deref(),
+                &token_ids,
+                loop_detected,
+                blend,
+            )?;
+            eprintln!(
+                "aux-turn: selected={}, ops={}, loop={loop_detected}, blend={blend}, skipped={}",
+                turn.selected, turn.ops.len(), turn.skipped.len()
+            );
+            for (id, why) in &turn.skipped {
+                eprintln!("  skip id {id}: {why}");
+            }
+            let plan = serde_json::json!({
+                "target": { "path": arg },
+                "turn_id": format!("aux-turn-{}", std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
+                "ops": turn.ops.iter().map(|o| serde_json::json!({
+                    "row": o.row,
+                    "donor_row": o.donor_row,
+                    "blend": o.blend,
+                    "mode": "values",
+                    "values": o.values,
+                })).collect::<Vec<_>>(),
+            });
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+        }
         // canary: snapshot/compare контрольных промптов до и после FWSP
         "canary" => {
             let sub = args.get(2).cloned().context("canary <snapshot|compare>")?;

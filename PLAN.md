@@ -753,9 +753,23 @@ FWSP spec.
       Operational note: test servers must be killed by their real PID
       (`M=... && server &` makes `$!` the subshell PID — the llama-server
       child survives; use a plain line or kill the child explicitly).
-- [ ] Port the `aux_nudge_turn` logic: end of turn → select ≤16 rows,
-      `loop_detected` (loopguard output), `Donor_Target`, `Max_Sequence`
-      — Rust port from the Ada sources.
+- [x] Port the `aux_nudge_turn` logic — DONE (2026-12-16): new module
+      `fwsp-core::auxturn` — 1:1 port of the Ada `Select_Positions` /
+      `Dedup` / `Donor_Target` / `Blend_Row` / `Repel_Row` turn contract:
+      finished turn → evenly-spread ≤16 positions of ≤65536 ids
+      (`Max_Sequence` truncation) → dedup first-wins (donor = mean of the
+      OTHER rows, a dup would count itself twice) → decode 1024-value
+      latents from the AuxModel checkpoint → donor = mean(others) →
+      `loop_detected ? Repel_Row (1+β)v−βd : Blend_Row (1−β)v+βd` (β=0.02
+      auto) → `Mode::Values` ops for `apply::run_turn` (dry-run default,
+      journal-first, `FWSP_AUTO_APPLY` kill-switch); `Valid < 2` → no ops.
+      CLI: `fwsp aux-turn <ckpt> --tokens id,id,... [--loop] [--blend B]
+      [--prefix P]` prints a plan-JSON feedable to `fwsp aux` (dry) /
+      `fwsp aux-apply`. 6 unit tests (positions spread/caps, dedup, donor
+      mean, blend+repel formulas vs nudge::, 70k-id truncation, <2 rows
+      empty). **Live: 40 ids on the real embedder checkpoint → 16 spread
+      rows, dry-run `fwsp aux` → all 16 "unchanged" at blend 0.02
+      (spec-correct on real data), applied=0, no errors.**
 - [ ] Guard layers: context_memory, embed_memo — whatever is critical for
       FWSP quality, defer the rest.
 - [ ] Wire loopguard output → `fwsp ple-apply` → `/admin/ple-reload`
