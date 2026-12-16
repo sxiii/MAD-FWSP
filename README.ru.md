@@ -5,11 +5,11 @@
 сохранением фирменной фичи модели — **FWSP** (Forward Weight-Space
 Programming, aka *bounded packed-weight nudging / atomic tuning*).
 
-🇬🇧 Read this in English: [README.md](README.md) ·
-Полный план проекта: [PLAN.ru.md](PLAN.ru.md) ([EN](PLAN.md)) ·
-Спека FWSP: [docs/FWSP.md](docs/FWSP.md) ·
-Архитектура: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
-Лицензии: [NOTICE](NOTICE)
+| 🌐 | 🇬🇧 English | 🇷🇺 Русский |
+|---|---|---|
+| **README** | [read in English](README.md) | 📍 вы здесь |
+| **План** | [PLAN.md](PLAN.md) | [PLAN.ru.md](PLAN.ru.md) |
+| **Доки** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 саммари внутри каждой страницы |
 
 ## В двух словах
 
@@ -40,9 +40,21 @@ CPU-reference крейтом MAD-Engine (обкатан на продовом Qw
 | E2 — загрузка и инференс в MAD-Engine | ✅ готово (2026-12-16): связный serve, 5-промптовый баттерей, oracle-parity 192/192 argmax, worst KL 6e-5 |
 | E3 — ядро FWSP ★ | ✅ готово (2026-12-16): fwsp-core (nudge/journal/apply/revert/fit), plegg sidecar + зеркало в движке + hot-reload, canary, crash-fuzz 1000 точек kill |
 | E4 — AuxModel и триггеры | 🔄 следующий |
-| E5 — интеграция, UX, полировка | ⏳ |
+| E5 — интеграция, UX, полировка | 🔜 код готов: серверные флаги + control plane `/fwsp/*`, soak/debug/test харнессы; **ночной soak — последний гейт** |
 
 Детали и критерии приёмки — [PLAN.ru.md](PLAN.ru.md).
+
+**Свежие результаты (2026-12-16/17):**
+
+- 🎉 Первый живой инференс LFO-58B на RX 7900 XTX: связный вывод,
+  ~145–164 tok/s, TTFT ~60 мс; MAD_VERIFY 911/911 тензоров на GPU, 0 расхождений
+- Fused AQ4/AQ8 кернелы hyper-connection миксера: вывод побайтово идентичен
+  unfused-пути, на ~8 % быстрее (152.5 vs 141.4 tok/s)
+- Тест-сьют FWSP 18/18: цикл plan → dry-run → apply → revert побайтово
+  идентичен (sha256), журнал чист на no-op ходах, kill-switch и живой
+  control plane проверены
+- OpenAI-совместимый API работает с Goose — чат и tool calling проверены
+  вживую ([настройка](#использование-с-goose-openai-совместимый-api))
 
 ## Крейты
 

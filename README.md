@@ -5,11 +5,11 @@ to [MAD-Engine](../MAD-Engine) (Rust + Vulkan) for the Radeon RX 7900 XTX,
 preserving the model's signature feature — **FWSP** (Forward Weight-Space
 Programming, aka *bounded packed-weight nudging / atomic tuning*).
 
-🇷🇺 Read this in Russian: [README.ru.md](README.ru.md) ·
-Full project plan: [PLAN.md](PLAN.md) ([рус](PLAN.ru.md)) ·
-FWSP spec: [docs/FWSP.md](docs/FWSP.md) ·
-Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
-Licensing: [NOTICE](NOTICE)
+| 🌐 | 🇬🇧 English | 🇷🇺 Русский |
+|---|---|---|
+| **README** | 📍 you are here | [читать по-русски](README.ru.md) |
+| **Plan** | [PLAN.md](PLAN.md) | [PLAN.ru.md](PLAN.ru.md) |
+| **Docs** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 summaries inside each page |
 
 ## In a nutshell
 
@@ -39,9 +39,21 @@ Qwen4). See [PLAN.md § 0.5](PLAN.md).
 | E2 — MAD-Engine load & inference | ✅ done (2026-12-16): coherent serve, 5-prompt battery, oracle parity 192/192 argmax, worst KL 6e-5 |
 | E3 — FWSP core ★ | ✅ done (2026-12-16): fwsp-core (nudge/journal/apply/revert/fit), plegg sidecar + engine mirror + hot-reload, canary, crash-fuzz 1000 kill points |
 | E4 — AuxModel & triggers | 🔄 next |
-| E5 — integration, UX, polish | ⏳ |
+| E5 — integration, UX, polish | 🔜 code complete: server flags + `/fwsp/*` control plane, soak/debug/test harnesses; **overnight soak is the last gate** |
 
 Details and acceptance criteria — [PLAN.md](PLAN.md).
+
+**Latest results (2026-12-16/17):**
+
+- 🎉 First live LFO-58B inference on the RX 7900 XTX: coherent output,
+  ~145–164 tok/s, TTFT ~60 ms; MAD_VERIFY 911/911 tensors on GPU, 0 mismatches
+- Fused AQ4/AQ8 hyper-connection mixer kernels: output byte-identical to the
+  unfused path, ~8 % faster (152.5 vs 141.4 tok/s)
+- FWSP test suite 18/18: plan → dry-run → apply → revert round-trip is
+  byte-identical (sha256), journal stays clean on no-op turns, kill-switch
+  and live control plane verified
+- OpenAI-compatible API works with Goose — chat and tool calling verified
+  live ([setup](#use-with-goose-openai-compatible-api))
 
 ## Crates
 
