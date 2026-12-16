@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lfo-tools",
+    # E1+: "crates/oqe-conv", "crates/fwsp-core", "crates/plegg"
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[workspace.dependencies]
+serde_json = "1"
+anyhow = "1"
+
+[profile.release]
+lto = "thin"

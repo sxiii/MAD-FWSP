@@ -1,0 +1,12 @@
+[package]
+name = "lfo-tools"
+edition.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "lfo-inspect"
+path = "src/inspect.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+anyhow = { workspace = true }
