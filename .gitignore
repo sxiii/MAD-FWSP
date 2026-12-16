@@ -20,3 +20,4 @@ __pycache__/
 bench/results/
 # скачанные веса
 .downloads/
+refs/littlefluffyowl-58B/
