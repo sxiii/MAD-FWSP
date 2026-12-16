@@ -40,12 +40,15 @@ SERVER_PID=$!
 
 echo "server pid $SERVER_PID, log: $LOG"
 echo "waiting for the server to load the model..."
+# Wait for the model to actually be loaded: /health answers 200 already while the
+# model is still lazy-loading ("loaded": false) — a request then races the load and
+# comes back as an error JSON (this was the 'PARSE ERROR: choices' on prompt #1).
 for i in $(seq 1 180); do
-  if curl -s -o /dev/null http://127.0.0.1:18091/health 2>/dev/null; then break; fi
+  if curl -s http://127.0.0.1:18091/health 2>/dev/null | grep -q '"loaded":true'; then break; fi
   sleep 1
 done
-if ! curl -s -o /dev/null http://127.0.0.1:18091/health 2>/dev/null; then
-  echo "SERVER DID NOT COME UP; see $LOG"; exit 1
+if ! curl -s http://127.0.0.1:18091/health 2>/dev/null | grep -q '"loaded":true'; then
+  echo "SERVER NOT LOADED after 180s; see $LOG"; exit 1
 fi
 
 # 5-prompt coherence battery: EN one-word, RU arithmetic, creative, explanatory,
@@ -63,8 +66,9 @@ ask() { # <label> <max_tokens> <json-escaped content>
   t1=$(date +%s.%N)
   echo "$resp" | python3 -c '
 import json,sys
+raw = sys.stdin.read()
 try:
-    r = json.load(sys.stdin)
+    r = json.loads(raw)
     m = r["choices"][0]["message"]
     rc = (m.get("reasoning_content") or "").strip()
     c = (m.get("content") or "").strip()
@@ -77,6 +81,7 @@ try:
           "| prefill tok/s:", round(t.get("prompt_per_second", 0), 1))
 except Exception as e:
     print("PARSE ERROR:", e)
+    print("--- raw response:", raw[:400] if raw else "(empty)")
 '
   echo "--- wall: $(echo "$t1 $t0" | awk '{printf "%.1fs", $1-$2}')"
 }
