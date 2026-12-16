@@ -193,8 +193,12 @@ FWSP spec.
 - [x] Bugs fixed: kv_start 16→24 in the writer (8 stray bytes in the KV
       section), scales/biases bases in the eh_proj interleave
       (hw→w_total/s_total)
-- [ ] (E2, separate artifact) sidecar `*.plegg` for per_layer_token_embd:
-      AQ4 rows of 80 B (64 weight + 8 scales + 8 biases), pwrite-compatible
+- [x] Sidecar `*.plegg` for per_layer_token_embd (2026-12-16): crate
+      `plegg` — 4K header (magic/rows/source manifest) + dense 80 B rows
+      (`[codes 64][scales 8][biases 8]`, byte-identical slices of the GGUF
+      → pwrite-compatible); `extract` 160 003 584 rows in 5.7 s; `verify`
+      **160 003 584/160 003 584 rows byte-equal** vs the GGUF; artifact at
+      `~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg` (12.8 GB, GGUF pristine)
 - [ ] AuxModel (0.6B embedder, 0.8B draft) → the same formats MAD-Engine eats.
 - [ ] Deterministic converter: manifest with SHA-256 (added to E5 polish).
 
@@ -570,9 +574,11 @@ FWSP spec.
       original)
 
 **Doing:**
-- [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
-      rows in RAM, streaming of cold rows from SSD (reuse/adapt the
-      expert-offload plumbing).
+- [x] `*.plegg` sidecar loader: crate `plegg` — mmap (`Sidecar::open`),
+      `row(id)` slices, `write_row_at` (pwrite+fsync for FWSP), LRU
+      `RowCache` of decoded rows with `invalidate(id)` as the reload
+      contract (cold rows stream from SSD via page cache, like the
+      engine's own mmap path); 4 unit tests green.
 - [ ] Wire PLE tables into the forward: n-gram lookup + route-2 embedder path
       (from reading `README-memory.md` / engine code — the integration points
       are where oMLX mixes in the n-gram/PLE bias; pin in

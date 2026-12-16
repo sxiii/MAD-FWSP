@@ -250,6 +250,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plegg"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gguf",
+ "memmap2",
+ "proptest",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

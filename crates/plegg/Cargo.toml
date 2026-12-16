@@ -1,0 +1,21 @@
+[package]
+name = "plegg"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+name = "plegg"
+path = "src/lib.rs"
+
+[[bin]]
+name = "plegg"
+path = "src/bin/plegg.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+memmap2 = "0.9"
+#GGUF-ридер из vendored MAD-Engine (экстракция строки per_layer_token_embd)
+gguf = { path = "../../vendor/MAD-Engine/crates/gguf" }
+
+[dev-dependencies]
+proptest = "1"

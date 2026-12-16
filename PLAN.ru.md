@@ -186,8 +186,12 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       defuse indexer q/k, PLE blk.1 246/246, MTP blk.40 30/30, глобалы)
 - [x] Исправлены баги: kv_start 16→24 в writer (лишние 8 B в KV-секции),
       bases scales/biases в interleave eh_proj (hw→w_total/s_total)
-- [ ] (E2, отдельный артефакт) sidecar `*.plegg` для per_layer_token_embd:
-      AQ4-строки 80 B (64 weight + 8 scales + 8 biases), pwrite-совместимо
+- [x] Sidecar `*.plegg` для per_layer_token_embd (2026-12-16): крейт
+      `plegg` — 4K-заголовок (magic/строки/манифест источника) + плотные
+      строки 80 B (`[codes 64][scales 8][biases 8]`, побайтовые срезы GGUF
+      → pwrite-совместимо); `extract` 160 003 584 строк за 5.7 s; `verify`
+      **160 003 584/160 003 584 строк побайтово** против GGUF; артефакт
+      `~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg` (12.8 GB, GGUF pristine)
 - [ ] AuxModel (0.6B embedder, 0.8B draft) → те же форматы, что ест MAD-Engine.
 - [ ] Конвертер детерминирован: manifest с SHA-256 (добавить в E5-полировку).
 

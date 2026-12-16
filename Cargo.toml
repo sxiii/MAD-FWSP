@@ -4,6 +4,7 @@ members = [
     "crates/lfo-tools",
     "crates/oqe-conv",
     "crates/fwsp-core",
+    "crates/plegg",
     # E3+: "crates/plegg"
 ]
 exclude = ["vendor"]
