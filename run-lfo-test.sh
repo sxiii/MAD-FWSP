@@ -35,7 +35,7 @@ if [ "${PLEGG:-0}" = "1" ]; then
 fi
 HC_PLAIN=1 MAD_VERIFY=1 $KTRACE_ENV $SYNC_ENV ./target/release/amd-engine-server \
   --model "$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf" $NGRAM_ARG \
-  --host 0.0.0.0 --port 18091 --ctx 16384 2>&1 | tee "$LOG" &
+  --preload --host 0.0.0.0 --port 18091 --ctx 16384 2>&1 | tee "$LOG" &
 SERVER_PID=$!
 
 echo "server pid $SERVER_PID, log: $LOG"
