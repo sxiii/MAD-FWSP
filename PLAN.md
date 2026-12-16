@@ -391,6 +391,21 @@ FWSP spec.
       (b) `nan_check` slot 8 scans every mixer's gamma at window start — if
       a weight itself is NaN at runtime, that is caught even if the load-time
       hash says clean.
+- [x] **Weights ruled out; now freezing the first mixer's evidence** (ktrace14,
+      2026-12-16): `MAD_VERIFY=1` hashed all 911 GPU tensor copies against the
+      file — **0 mismatches**, and `blk.0.hc_attn_norm.weight` sits at exactly
+      the traced `0xffff800111da4000` (device heap, arena 0). The runtime gamma
+      scan (slot 8) reports **gamma=clean** for all 41 mixers. So layer 0's
+      `hc_norm` produced NaN from a clean residual and clean gamma — arithmetically
+      impossible unless the kernel sees different bytes than we think, or the
+      xn scratch is overwritten mid-stream. Since every later layer reuses the
+      same xn/res scratch, a post-window download can't show layer 0's values:
+      the first mixer's xn and residual heads (1024 floats each) are now copied
+      into the step buffer right after its checks and dumped after the run
+      (`nan_freeze`: leading-NaN run, finite count, first bad index, head
+      values) — vendor 60d9a62. That pattern separates "kernel writes garbage
+      everywhere" (systematic) from "a foreign kernel overwrites the scratch"
+      (localized poison).
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 
