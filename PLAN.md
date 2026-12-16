@@ -772,8 +772,26 @@ FWSP spec.
       (spec-correct on real data), applied=0, no errors.**
 - [ ] Guard layers: context_memory, embed_memo — whatever is critical for
       FWSP quality, defer the rest.
-- [ ] Wire loopguard output → `fwsp ple-apply` → `/admin/ple-reload`
-      (auto-nudge pipeline, dry-run default + kill-switch).
+- [x] Wire loopguard output → `fwsp ple-apply` → `/admin/ple-reload`
+      (auto-nudge pipeline, dry-run default + kill-switch) — DONE
+      (2026-12-16): new `fwsp ple-turn` command = end-of-turn entry point:
+      `--tokens id,id,...` → `loopguard::find_fuzzy_loop` inside (`--loop`
+      / `--no-loop` override) → ≤16 PLE rows via the SAME auxturn contract
+      (even spread + dedup + donor mean-of-others over `plegg::dequant_row`
+      128-value latents) → plan-JSON (`loop_detected` meta included) for
+      `fwsp ple` (dry) / `fwsp ple-apply` (now accepts `values` mode).
+      Orchestrator `run-aux-nudge.sh`: ple-turn → gate check → dry-run
+      always → `--apply` only explicit + DOUBLE kill-switch
+      (`FWSP_NUDGE_APPLY=0` script-level, `FWSP_AUTO_APPLY=0` fwsp-level)
+      → optional `POST /admin/ple-reload` via `--server-url` → canary hint.
+      Optional semantic gate wired too: `--semgate-server URL --text FILE`
+      (semgate exit 2 → forced repel plan). Live smoke on the real 12.8 GB
+      plegg: loop tokens (25×8 pattern) → loop_detected=true, 16 ops,
+      dry-run all "unchanged" at blend 0.02 (spec-correct); clean tokens →
+      "ход чист", exit 0; `FWSP_NUDGE_APPLY=0 --apply` → apply skipped.
+      Unit test `ple_turn_plan_via_auxturn` (synthetic plegg, out-of-vocab
+      skip, 128-value ops). NOTE: token ids are an input contract; live
+      server-tokenizer hookup is a separate later step.
 
 **Test:**
 - [x] Loop corpus (2026-12-16): 14 loop cases (ru/en: para-twice/thrice,

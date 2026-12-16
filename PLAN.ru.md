@@ -773,8 +773,28 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       спеке на реальных данных), applied=0, без ошибок.**
 - [ ] Guard-слои: context_memory, embed_memo — что критично для
      FWSP-качества, остальное отложить.
-- [ ] Связать выход loopguard → `fwsp ple-apply` → `/admin/ple-reload`
-     (авто-nudge пайплайн, dry-run по умолчанию + kill-switch).
+- [x] Связать выход loopguard → `fwsp ple-apply` → `/admin/ple-reload`
+     (авто-nudge пайплайн, dry-run по умолчанию + kill-switch) — ГОТОВО
+     (2026-12-16): новая команда `fwsp ple-turn` = точка входа конца хода:
+     `--tokens id,id,...` → `loopguard::find_fuzzy_loop` внутри (`--loop` /
+     `--no-loop` — переопределение) → ≤16 PLE-строк через ТОТЖЕ контракт
+     auxturn (равномерный сэмпл + dedup + донор=среднее others поверх
+     128-значных латент `plegg::dequant_row`) → план-JSON (меты
+     `loop_detected`) для `fwsp ple` (dry) / `fwsp ple-apply` (теперь
+     принимает режим `values`). Оркестратор `run-aux-nudge.sh`: ple-turn →
+     проверка гейтов → dry-run всегда → `--apply` только явный + ДВОЙНОЙ
+     kill-switch (`FWSP_NUDGE_APPLY=0` на уровне скрипта,
+     `FWSP_AUTO_APPLY=0` на уровне fwsp) → опц. `POST /admin/ple-reload`
+     через `--server-url` → подсказка про canary. Семантический гейт тоже
+     подключён: `--semgate-server URL --text FILE` (exit 2 от semgate →
+     форсированный repel-план). Живой smoke на реальном 12.8 GB plegg:
+     токены с петлёй (паттерн 25×8) → loop_detected=true, 16 ops, dry-run
+     все "unchanged" при blend 0.02 (корректно по спеке); чистые токены →
+     "ход чист", exit 0; `FWSP_NUDGE_APPLY=0 --apply` → apply пропущен.
+     Юнит-тест `ple_turn_plan_via_auxturn` (синтетический plegg, skip
+     вне vocab, ops по 128 значений). ПРИМЕЧАНИЕ: id токенов — входной
+     контракт; подключение живого токенизатора сервера — отдельный
+     поздний шаг.
 
 **Тест:**
 - [x] Loop-корпус (2026-12-16): 14 луп-кейсов (рус/en: абзац 2×/3×,

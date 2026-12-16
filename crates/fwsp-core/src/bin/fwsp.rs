@@ -124,6 +124,7 @@ fn main() -> Result<()> {
                 "target": { "path": arg },
                 "turn_id": format!("aux-turn-{}", std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
+                "loop_detected": loop_detected,
                 "ops": turn.ops.iter().map(|o| serde_json::json!({
                     "row": o.row,
                     "donor_row": o.donor_row,
@@ -193,8 +194,9 @@ fn main() -> Result<()> {
                     mode: match o.mode.as_str() {
                         "blend" => fwsp_core::apply::Mode::Blend,
                         "repel" => fwsp_core::apply::Mode::Repel,
+                        "values" => fwsp_core::apply::Mode::Values,
                         m => {
-                            eprintln!("ple: режим {m} не поддерживается (blend|repel)");
+                            eprintln!("ple: режим {m} не поддерживается (blend|repel|values)");
                             std::process::exit(2);
                         }
                     },
@@ -217,6 +219,69 @@ fn main() -> Result<()> {
                 rep.outcomes.len(),
                 jarg
             );
+        }
+        // ple-turn (E4-оркестрация): токены закончившегося хода →
+        // loopguard::find_fuzzy_loop → ≤16 PLE-строк (auxturn-контракт:
+        // равномерный сэмпл + dedup + донор=среднее others) → план-JSON
+        // для `fwsp ple` (dry) / `fwsp ple-apply`.
+        "ple-turn" => {
+            let tokens_s = arg_opt(&args, "--tokens").context("--tokens id,id,...")?;
+            let token_ids: Vec<u32> = tokens_s
+                .split(',')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().parse::<u32>().context("token id не число"))
+                .collect::<Result<Vec<_>>>()?;
+            anyhow::ensure!(!token_ids.is_empty(), "--tokens пуст");
+            let blend: f64 = arg_opt(&args, "--blend")
+                .map(|s| s.parse().context("blend не число"))
+                .transpose()?
+                .unwrap_or(fwsp_core::auxturn::BLEND_AUTO);
+            // Детект: по умолчанию loopguard по токенам; --loop форсирует
+            // repel; --no-loop отключает детект (blend-режим).
+            let loop_detected = if args.iter().any(|a| a == "--loop") {
+                true
+            } else if args.iter().any(|a| a == "--no-loop") {
+                false
+            } else {
+                loopguard::find_fuzzy_loop(&token_ids)
+            };
+            let plegg = std::path::Path::new(&arg);
+            let sc = plegg::Sidecar::open(plegg)
+                .with_context(|| format!("plegg {}", plegg.display()))?;
+            let row_count = sc.header.row_count as usize;
+            let row_bytes = sc.header.row_bytes as usize;
+            let decode = |row: u32| -> Result<Vec<f64>> {
+                let bytes = sc.row(row as u64)?;
+                Ok(plegg::dequant_row(&bytes[..row_bytes])
+                    .into_iter()
+                    .map(|v| v as f64)
+                    .collect())
+            };
+            let turn = fwsp_core::auxturn::plan_from_ids(
+                &decode,
+                row_count,
+                &token_ids,
+                loop_detected,
+                blend,
+            )?;
+            eprintln!(
+                "ple-turn: loop_detected={loop_detected}, selected={}, ops={}, blend={blend}, skipped={}",
+                turn.selected, turn.ops.len(), turn.skipped.len()
+            );
+            let plan = serde_json::json!({
+                "target": { "path": arg },
+                "turn_id": format!("ple-turn-{}", std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
+                "loop_detected": loop_detected,
+                "ops": turn.ops.iter().map(|o| serde_json::json!({
+                    "row": o.row,
+                    "donor_row": o.donor_row,
+                    "blend": o.blend,
+                    "mode": "values",
+                    "values": o.values,
+                })).collect::<Vec<_>>(),
+            });
+            println!("{}", serde_json::to_string_pretty(&plan)?);
         }
         // AuxModel-адаптер (E4a): safetensors embed-таблицы, plan.target.path
         // — путь к model.safetensors; смещения вычисляются из заголовка

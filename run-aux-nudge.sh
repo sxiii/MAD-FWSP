@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# run-aux-nudge.sh — E4-оркестрация авто-nudge пайплайна.
+#
+#   конец хода → loopguard (внутри fwsp ple-turn) → ≤16 PLE-строк →
+#   fwsp ple (dry-run по умолчанию) → [опц.] fwsp ple-apply → /admin/ple-reload
+#
+# Использование:
+#   run-aux-nudge.sh --tokens "id,id,..." --plegg ФАЙЛ.plegg
+#                    [--blend 0.02] [--journal ФАЙЛ] [--apply]
+#                    [--server-url http://127.0.0.1:18091]
+#                    [--semgate-server URL] [--semgate-state ФАЙЛ] [--text ФАЙЛ]
+#
+# Kill-switch'и (двойная защита):
+#   * FWSP_NUDGE_APPLY=0 — скрипт никогда не вызывает ple-apply/reload;
+#   * FWSP_AUTO_APPLY=0  — fwsp ple-apply пишет только журнал (dry).
+#
+# Семантический гейт (опц., E4b.3): --semgate-server URL + --text ФАЙЛ —
+# additional триггер repel-режима при semantic_repeat (exit 2 от semgate).
+#
+# Примечание: токены подаются списком id (--tokens). Подключение живого
+# токенизатора сервера — отдельный шаг (в PLAN), здесь контракт на входе.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+FWSP="$HERE/target/release/fwsp"
+SEMGATE="$HERE/target/release/semgate"
+
+TOKENS="" PLEGG="" BLEND="0.02" JOURNAL="" APPLY=0 SERVER_URL=""
+SEMGATE_SERVER="" SEMGATE_STATE="" TEXT_FILE="" LOOP_OVERRIDE=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --tokens) TOKENS="$2"; shift 2;;
+    --plegg) PLEGG="$2"; shift 2;;
+    --blend) BLEND="$2"; shift 2;;
+    --journal) JOURNAL="$2"; shift 2;;
+    --apply) APPLY=1; shift;;
+    --server-url) SERVER_URL="$2"; shift 2;;
+    --semgate-server) SEMGATE_SERVER="$2"; shift 2;;
+    --semgate-state) SEMGATE_STATE="$2"; shift 2;;
+    --text) TEXT_FILE="$2"; shift 2;;
+    --loop) LOOP_OVERRIDE="--loop"; shift;;
+    --no-loop) LOOP_OVERRIDE="--no-loop"; shift;;
+    *) echo "неизвестный аргумент: $1" >&2; exit 2;;
+  esac
+done
+
+[[ -n "$TOKENS" && -n "$PLEGG" ]] || { echo "нужны --tokens и --plegg" >&2; exit 2; }
+[[ -x "$FWSP" ]] || { echo "собери: cargo build --release -p fwsp-core" >&2; exit 2; }
+JOURNAL="${JOURNAL:-$HERE/aux-nudge-journal.sqlite3}"
+
+WORK="$(mktemp -d /tmp/aux-nudge.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+PLAN="$WORK/plan.json"
+
+# --- 1) токен-гейт: loopguard внутри ple-turn ---
+PLE_ARGS=(ple-turn "$PLEGG" --tokens "$TOKENS" --blend "$BLEND")
+[[ -n "$LOOP_OVERRIDE" ]] && PLE_ARGS+=("$LOOP_OVERRIDE")
+"$FWSP" "${PLE_ARGS[@]}" > "$PLAN"
+
+LOOP_DETECTED="$(python3 -c "import json,sys; print('true' if json.load(open(sys.argv[1])).get('loop_detected') else 'false')" "$PLAN")"
+OPS_COUNT="$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))['ops']))" "$PLAN")"
+echo "loopguard: loop_detected=$LOOP_DETECTED, ops=$OPS_COUNT"
+
+# --- 2) семантический гейт (опц.) ---
+SEM_REPEAT="false"
+if [[ -n "$SEMGATE_SERVER" && -n "$TEXT_FILE" ]]; then
+  [[ -x "$SEMGATE" ]] || { echo "собери: cargo build --release -p semgate" >&2; exit 2; }
+  STATE="${SEMGATE_STATE:-$HERE/semgate-state.json}"
+  if "$SEMGATE" check "$(cat "$TEXT_FILE")" --server "$SEMGATE_SERVER" --state "$STATE" --update >/dev/null 2>&1; then
+    echo "semgate: repeat не обнаружен"
+  else
+    rc=$?
+    if [[ $rc -eq 2 ]]; then
+      echo "semgate: semantic_repeat ОБНАРУЖЕН"
+      SEM_REPEAT="true"
+    else
+      echo "semgate: ошибка (rc=$rc) — продолжаем без семантического гейта" >&2
+    fi
+  fi
+fi
+
+if [[ "$LOOP_DETECTED" != "true" && "$SEM_REPEAT" != "true" ]]; then
+  echo "ход чист — nudge не требуется"
+  exit 0
+fi
+
+# --- 3) повтор: dry-run всегда, apply только явно ---
+if [[ "$SEM_REPEAT" == "true" && "$LOOP_DETECTED" != "true" ]]; then
+  # семантический повтор без токен-loops — форсируем repel-план
+  "$FWSP" ple-turn "$PLEGG" --tokens "$TOKENS" --blend "$BLEND" --loop > "$PLAN"
+fi
+
+echo "--- dry-run (fwsp ple) ---"
+"$FWSP" ple "$PLAN" --journal "$JOURNAL"
+
+if [[ $APPLY -eq 1 ]]; then
+  if [[ "${FWSP_NUDGE_APPLY:-1}" == "0" ]]; then
+    echo "FWSP_NUDGE_APPLY=0 — kill-switch: apply пропущен"
+    exit 0
+  fi
+  echo "--- apply (fwsp ple-apply) ---"
+  "$FWSP" ple-apply "$PLAN" --journal "$JOURNAL"
+  if [[ -n "$SERVER_URL" ]]; then
+    echo "--- reload ($SERVER_URL/admin/ple-reload) ---"
+    curl -sS -m 30 -X POST "$SERVER_URL/admin/ple-reload" || echo "reload не выполнен (сервер не отвечает?)" >&2
+  else
+    echo "reload пропущен (нет --server-url); после apply запусти: curl -X POST <server>/admin/ple-reload"
+  fi
+  echo "рекомендация: fwsp canary compare (baseline vs текущий сервер) — оценка после reload"
+else
+  echo "dry-run по умолчанию; apply: добавьте --apply (и не ставьте FWSP_NUDGE_APPLY=0)"
+fi

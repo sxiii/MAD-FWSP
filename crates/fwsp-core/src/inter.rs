@@ -249,6 +249,29 @@ mod tests {
     }
 
     #[test]
+    fn ple_turn_plan_via_auxturn() {
+        // E4-оркестрация: auxturn::plan_from_ids поверх plegg-декода
+        let rows: Vec<Vec<u8>> = (0..8)
+            .map(|i| synth_row([0.5 + i as f32 * 0.1; 4], [0.1; 4], i as u8))
+            .collect();
+        let (_tmp, path) = mk_sidecar("auxturn", &rows);
+        let sc = plegg::Sidecar::open(&path).unwrap();
+        let decode = |row: u32| -> anyhow::Result<Vec<f64>> {
+            let bytes = sc.row(row as u64)?;
+            Ok(plegg::dequant_row(&bytes[..80]).into_iter().map(|v| v as f64).collect())
+        };
+        let turn = crate::auxturn::plan_from_ids(&decode, 8, &[1, 2, 3, 1, 9], false, 0.02).unwrap();
+        // id 9 вне строки... row_count=8 → 9 skip; {1,2,3} → 3 ops
+        assert_eq!(turn.ops.len(), 3);
+        assert!(turn.ops.iter().all(|o| o.row < 8));
+        assert!(turn.skipped.iter().any(|(id, _)| *id == 9));
+        for op in &turn.ops {
+            assert!(matches!(op.mode, Mode::Values));
+            assert_eq!(op.values.as_ref().unwrap().len(), 128);
+        }
+    }
+
+    #[test]
     fn split_pack_roundtrip() {
         let row = synth_row([1.0; 4], [0.5; 4], 3);
         let (w, s, b) = split_row(&row);
