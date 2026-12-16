@@ -91,7 +91,7 @@ FWSP journal outside `/tmp` (tmpfs is volatile).
 **Manual server run** (lazy load on the first request, ~5 s):
 
 ```bash
-HC_PLAIN=1 ./vendor/MAD-Engine/target/release/amd-engine-server \
+./vendor/MAD-Engine/target/release/amd-engine-server \
   --model ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf \
   --ngram ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg \
   --fwsp dry-run --fwsp-journal logs/manual.fwsp.jsonl \
@@ -141,7 +141,6 @@ non-streaming, `tools` accepted, no API-key auth). Live inference verified
 **Can you use it with Goose right now?** Technically yes — but it is
 pre-release, so keep these in mind:
 
-- The server must run with `HC_PLAIN=1` (fused AQ mixer kernels are a TODO).
 - The 6 h soak (the v1.0 gate) has not passed yet — expect rough edges.
 - Tool calling is accepted by the endpoint but **unverified for LFO-58B**;
   Goose leans heavily on tool calling, so if behaviour is off, disable

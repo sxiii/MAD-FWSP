@@ -92,7 +92,7 @@ GGUF: 160 003 584/160 003 584 строк).
 **Ручной запуск сервера** (ленивая загрузка на первом запросе, ~5 с):
 
 ```bash
-HC_PLAIN=1 ./vendor/MAD-Engine/target/release/amd-engine-server \
+./vendor/MAD-Engine/target/release/amd-engine-server \
   --model ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf \
   --ngram ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg \
   --fwsp dry-run --fwsp-journal logs/manual.fwsp.jsonl \
@@ -142,7 +142,6 @@ Vendored-сервер отдаёт `POST /v1/chat/completions` (со стрим�
 **Можно ли юзать с Goose уже сейчас?** Технически да — но это pre-release,
 учти:
 
-- Сервер должен запускаться с `HC_PLAIN=1` (fused AQ-кернелы — TODO).
 - 6-часовой soak (гейт v1.0) ещё не пройден — жди шероховатостей.
 - Tool calling эндпоинтом принимается, но **для LFO-58B не проверен**; Goose
   активно использует tool calling, поэтому при странном поведении отключи
