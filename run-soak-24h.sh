@@ -63,7 +63,7 @@ fi
 # только), а LFO GGUF использует AQ8 в hc_up/hc_down — fused-путь паникует
 # 'fused mixer: no kernel for AQ8'. unfused-путь (generic mv_aq) AQ-aware.
 # Fused AQ-кернелы — отдельная задача на производительность (TODO).
-HC_PLAIN=1 "$SRV_BIN" --model "$M" --ngram "$PLEGG" \
+HC_PLAIN=1 RUST_BACKTRACE=1 "$SRV_BIN" --model "$M" --ngram "$PLEGG" \
     --fwsp dry-run --fwsp-journal "$JOURNAL" \
     --port "$PORT" --ctx 65536 \
     >"$LOGDIR/server.log" 2>&1 &
@@ -73,6 +73,24 @@ trap 'log "стоп: kill $SRV"; kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/nul
 sleep 10
 kill -0 "$SRV" 2>/dev/null || { tail -20 "$LOGDIR/server.log" >>"$LOG"; fail "сервер не поднялся"; }
 log "сервер PID=$SRV поднялся"
+
+# DIAG: сразу один chat-запрос с полным разбором ответа — если путь
+# Broken, узнаем в первую минуту, а не через 30 минут FAIL-ов.
+log "diag: пробный chat-запрос (полный разбор)..."
+DIAG_BODY="$LOGDIR/diag-chat.json"
+CODE=$(curl -s -m 600 -w '%{http_code}' -o "$DIAG_BODY" "$URL/v1/chat/completions" \
+    -H 'Content-Type: application/json' \
+    -d '{"messages":[{"role":"user","content":"Скажи одно слово: привет"}],"max_tokens":16,"temperature":0}' \
+    2>>"$LOG" || echo "000")
+log "diag: HTTP $CODE"
+if [[ "$CODE" != "200" ]]; then
+    log "diag: Тело ответа:"; head -c 2000 "$DIAG_BODY" >>"$LOG"
+    log "diag: хвост server.log:"; tail -30 "$LOGDIR/server.log" >>"$LOG"
+    fail "пробный chat-запрос упал (HTTP $CODE) — см. $LOGDIR/diag-chat.json"
+fi
+TOK=$(grep -o '"completion_tokens":[0-9]*' "$DIAG_BODY" | head -1 || true)
+log "diag: ok ($TOK) — сервер и модель живы, старт soak-цикла"
+NEXT_CHAT=$(( $(date +%s) + CHAT_EVERY_MIN * 60 ))
 
 FWSP_N=0; CHAT_N=0; ERR_N=0; HEALTH_FAIL_STREAK=0
 END=$(( $(date +%s) + DURATION_MIN * 60 ))
@@ -89,12 +107,13 @@ while [[ $(date +%s) -lt $END ]]; do
     fi
 
     # health каждый цикл (дёшево); 20 подряд отказов = сервер в отказе, стоп
-    if curl -sf -m 10 "$URL/health" >>"$LOGDIR/health.jsonl" 2>>"$LOG"; then
+    HC=$(curl -s -m 10 -w '%{http_code}' -o "$LOGDIR/.health-last" "$URL/health" 2>>"$LOG" || echo "000")
+    if [[ "$HC" == "200" ]]; then
         HEALTH_FAIL_STREAK=0
     else
         HEALTH_FAIL_STREAK=$((HEALTH_FAIL_STREAK + 1))
         ERR_N=$((ERR_N + 1))
-        log "health FAIL #$HEALTH_FAIL_STREAK подряд (всего $ERR_N)"
+        log "health FAIL #$HEALTH_FAIL_STREAK подряд (HTTP $HC, всего $ERR_N)"
         if (( HEALTH_FAIL_STREAK >= 20 )); then
             tail -30 "$LOGDIR/server.log" >>"$LOG"
             fail "health отказывает 20 циклов подряд — сервер в отказе, см. $LOGDIR/server.log"
@@ -119,14 +138,16 @@ while [[ $(date +%s) -lt $END ]]; do
         NEXT_CHAT=$((NOW + CHAT_EVERY_MIN * 60))
         CHAT_N=$((CHAT_N + 1))
         R="$LOGDIR/chat-$CHAT_N.json"
-        if curl -sf -m 300 "$URL/v1/chat/completions" \
+        CODE=$(curl -s -m 300 -w '%{http_code}' -o "$R" "$URL/v1/chat/completions" \
             -H 'Content-Type: application/json' \
             -d '{"messages":[{"role":"user","content":"Скажи одно слово: привет"}],"max_tokens":16,"temperature":0}' \
-            -o "$R" 2>>"$LOG"; then
+            2>>"$LOG" || echo "000")
+        if [[ "$CODE" == "200" ]]; then
             TOK=$(grep -o '"completion_tokens":[0-9]*' "$R" | head -1 || true)
             log "chat #$CHAT_N: ok ($TOK)"
         else
-            ERR_N=$((ERR_N + 1)); log "chat #$CHAT_N: FAIL"
+            ERR_N=$((ERR_N + 1))
+            log "chat #$CHAT_N: FAIL HTTP $CODE; тело: $(head -c 500 "$R" 2>/dev/null)"
         fi
     fi
 
