@@ -5,7 +5,7 @@
 set -u
 ENGINE_DIR="$HOME/ai-models/MAD-FWSP/vendor/MAD-Engine"
 LOG_DIR="$HOME/ai-models/MAD-FWSP/logs"
-LOG="$LOG_DIR/ktrace13.log"
+LOG="$LOG_DIR/ktrace14.log"
 mkdir -p "$LOG_DIR"
 
 # MAD_SYNC=1 (per-dispatch serialized submission) is the fault-attribution mode; it changes
@@ -15,7 +15,7 @@ SYNC_ENV=""
 if [ "$SYNC_ARG" = "sync" ]; then SYNC_ENV="MAD_SYNC=1"; fi
 
 cd "$ENGINE_DIR"
-HC_PLAIN=1 MAD_KTRACE=1 $SYNC_ENV ./target/release/amd-engine-server \
+HC_PLAIN=1 MAD_KTRACE=1 MAD_VERIFY=1 $SYNC_ENV ./target/release/amd-engine-server \
   --model "$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf" \
   --host 0.0.0.0 --port 18091 --ctx 16384 2>&1 | tee "$LOG" &
 SERVER_PID=$!

@@ -372,6 +372,25 @@ FWSP spec.
       LFO-58B — AQ2/AQ4/AQ8 × all K, worst rel err 1.57e-7 (tol 2e-6).**
       Next run should clear the NaN; if coherent text appears, E2's smoke is
       effectively done and the candle oracle is next.
+- [x] **Parity clean, runtime NaN persists → the hc chain and weight
+      placement are the suspects** (ktrace12/13, 2026-12-16): the AQ-fixed
+      build did not change the runtime signature — the first poisoned buffer
+      is still layer 0 side 0's `xn` (hc_norm output), computed from a
+      *clean* residual (vendor b916f65 added the xn/li/lo/g checks; ktrace13
+      confirms xn=NaN first, with the GDN state already pre-poisoned from
+      prefill). The file bytes of layer 0's hc norms are clean (`norm_scan`:
+      nan=0, inf=0, absmax 13 / 1.8), so either the GPU-side copy is corrupt
+      or overwritten, or the norm address does not point at the tensor. The
+      per-dispatch trace puts layer 0's gamma at `0xffff800111da4000` — a
+      different arena than the parity-verified AQ weights — while later
+      layers' gammas sit in the device range, so placement varies per tensor.
+      Next: a two-pronged diagnosis in one run (vendor 20c0278):
+      (a) `MAD_VERIFY=1` hashes every resident GPU tensor copy against the
+      file bytes (`verify()` now skips the 32 B MFAQ header CPU-side for AQ
+      tensors) and prints placement addresses of the first hc-norm gammas;
+      (b) `nan_check` slot 8 scans every mixer's gamma at window start — if
+      a weight itself is NaN at runtime, that is caught even if the load-time
+      hash says clean.
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 
