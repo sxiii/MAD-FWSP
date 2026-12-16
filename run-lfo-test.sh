@@ -27,8 +27,14 @@ if [ -n "$OLD_PID" ]; then
 fi
 
 cd "$ENGINE_DIR"
+# PLEGG=1 — serve from the FWSP sidecar mirror instead of the bundled table (GGUF stays pristine)
+NGRAM_ARG=""
+if [ "${PLEGG:-0}" = "1" ]; then
+  NGRAM_ARG="--ngram $HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg"
+  echo "PLEGG mode: host table = LFO-58B-MAD.plegg (owned mirror)"
+fi
 HC_PLAIN=1 MAD_VERIFY=1 $KTRACE_ENV $SYNC_ENV ./target/release/amd-engine-server \
-  --model "$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf" \
+  --model "$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf" $NGRAM_ARG \
   --host 0.0.0.0 --port 18091 --ctx 16384 2>&1 | tee "$LOG" &
 SERVER_PID=$!
 

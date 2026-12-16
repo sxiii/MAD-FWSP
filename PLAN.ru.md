@@ -613,6 +613,13 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 - [x] `revert` / rollback по turn_id (CORRUPT-refusal при внешнем изменении
       файла); canary-проверка после N записей — остаётся (нужен сервер);
 - [x] Лимиты: `Max_Selected=16` строк/ход, dry-run по умолчанию;
+- [x] **Движок ест зеркало** (vendor `mad-fwsp-aq` 2a8d5ec):
+      `select_plegg()` — `--ngram *.plegg` грузит sidecar в owned-память
+      через `Model::replace_owned` (MFAQ-заголовок из исходного тензора +
+      плотные строки), работает с одно-shard MAD-раскладкой; флаг
+      `Table.owned`, mlock-поток пропускает owned-таблицы. Проверено через
+      `amd-engine info`: "ngram replacement AQ4, 80 bytes per row".
+      В `run-lfo-test.sh`: `PLEGG=1` — serve из зеркала;
 - [x] **Связка fwsp ↔ plegg** (2026-12-16): модуль `inter` — адаптер
       интерлиaved-строк 80 B (`split_row`/`pack_row`, scales/biases
       сохраняются), `run_ple_turn` journal-first с read-back verify;

@@ -619,6 +619,13 @@ FWSP spec.
       outside the journal); canary check after N records — remains (needs
       the server);
 - [x] Limits: `Max_Selected=16` rows/turn, dry-run by default;
+- [x] **Engine eats the mirror** (vendor `mad-fwsp-aq` 2a8d5ec):
+      `select_plegg()` — `--ngram *.plegg` loads the sidecar into owned
+      memory via `Model::replace_owned` (MFAQ header from the source tensor
+      + dense rows), works with the single-shard MAD layout; `Table.owned`
+      flag, the mlock thread skips owned tables. Verified via
+      `amd-engine info`: "ngram replacement AQ4, 80 bytes per row".
+      `run-lfo-test.sh`: `PLEGG=1` serves from the mirror;
 - [x] **fwsp ↔ plegg link** (2026-12-16): `inter` module — 80 B
       interleaved-row adapter (`split_row`/`pack_row`, scales/biases
       preserved), `run_ple_turn` journal-first with read-back verify;
