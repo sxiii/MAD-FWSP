@@ -1,19 +1,45 @@
 # MAD-FWSP
 
-Портирование [LittleFluffyOwl-58B](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B)
-на [MAD-Engine](../MAD-Engine) (Rust + Vulkan) для Radeon RX 7900 XTX,
-с сохранением FWSP (bounded packed-weight nudging / atomic tuning).
+Porting [LittleFluffyOwl-58B](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B)
+to [MAD-Engine](../MAD-Engine) (Rust + Vulkan) for the Radeon RX 7900 XTX,
+preserving the model's signature feature — **FWSP** (Forward Weight-Space
+Programming, aka *bounded packed-weight nudging / atomic tuning*).
 
-Подробный план — [PLAN.md](PLAN.md).
+🇷🇺 Read this in Russian: [README.ru.md](README.ru.md) ·
+Full project plan: [PLAN.md](PLAN.md) ([рус](PLAN.ru.md))
 
-## Кратко
+## In a nutshell
 
-- Трансформер (~35B, qwen4_moe) — конвертация oQe/MLX-quant → формат MAD-Engine.
-- PLE/n-gram таблицы (~21B) — sidecar-формат с mmap-стримингом с SSD.
-- FWSP — дисково-байтовые nudge-записи строк эмбеддингов (512 B/строка),
-  journal-first, dry-run/apply, rollback, kill-switch. Без GPU-кернелов.
-- MTP speculative decoding через бандленный 0.8B draft.
+- Transformer (~35B, `qwen4_moe`) — oQe/MLX-quant → MAD-Engine GGUF format
+  (custom bit-exact affine types AQ2/AQ4/AQ8, composite MFAQ blocks).
+- PLE/n-gram tables (~21B) — sidecar format with mmap streaming from SSD.
+- FWSP — disk-byte-level nudge records for embedding rows (fixed-size rows),
+  journal-first, dry-run/apply, rollback, kill-switch. No GPU kernels.
+- MTP speculative decoding via the bundled 0.8B draft model.
 
-## Статус
+## Policy: Rust-only ★
 
-Этап 0 — разведка снапшота. См. PLAN.md.
+All project code is Rust — parsers, converters, the FWSP core, and the test
+harness (a candle-based oracle replaces any Python reference). See
+[PLAN.md § 0.5](PLAN.md).
+
+## Vendored MAD-Engine
+
+MAD-Engine is vendored into [`vendor/MAD-Engine`](vendor/MAD-Engine) (source
+only; `target/`, `refs/` excluded) so that engine-side patches (E2: AQ type
+support in the GGUF/quant crates) are developed here without touching the
+original repository. `vendor/` is git-ignored; the path dependency in
+`crates/oqe-conv` points at the vendored copy.
+
+## Status
+
+| Stage | Status |
+|---|---|
+| E0 — snapshot recon & verification | ✅ done (2026-12-16) |
+| E1 — weight converter | ✅ done: 911/911 tensors, 13.6 GB, byte-exact verify 0 FAIL |
+| E2 — MAD-Engine load & inference | 🔄 next (AQ types, sidecar, smoke vs oracle) |
+| E3 — FWSP core ★ | ⏳ |
+| E4 — AuxModel & triggers | ⏳ |
+| E5 — integration, UX, polish | ⏳ |
+
+Details and acceptance criteria — [PLAN.md](PLAN.md).

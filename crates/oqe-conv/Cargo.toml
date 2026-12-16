@@ -25,7 +25,7 @@ anyhow = { workspace = true }
 memmap2 = "0.9"
 # Парсер GGUF из MAD-Engine (companion-проект). Путь можно переопределить
 # через [patch] в корневом Cargo.toml при переносе репо.
-gguf = { path = "../../../MAD-Engine/crates/gguf" }
+gguf = { path = "../../vendor/MAD-Engine/crates/gguf" }
 
 [dev-dependencies]
 proptest = "1"

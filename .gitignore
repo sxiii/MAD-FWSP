@@ -21,3 +21,6 @@ bench/results/
 # скачанные веса
 .downloads/
 refs/littlefluffyowl-58B/
+
+# vendored MAD-Engine (копия для патчей E2, исходная репа не трогается)
+vendor/
