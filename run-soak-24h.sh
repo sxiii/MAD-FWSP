@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# run-soak-24h.sh — E5 финал: 24-часовой soak сервера с периодическими FWSP-ходами.
+# run-soak-24h.sh — soak сервера с периодическими FWSP-ходами.
+#
+# По умолчанию 6 часов (релизный гейт v1.0); 24h — опциональный ночной
+# прогон на поимку медленных утечек: DURATION_MIN=1440 ./run-soak-24h.sh
 #
 # Запускается ВРУЧНУЮ в tmux/screen (не из агентной сессии):
 #   tmux new -s soak -d ./run-soak-24h.sh
@@ -19,7 +22,7 @@ SRV_BIN="$HERE/vendor/MAD-Engine/target/release/amd-engine-server"
 M="${M:-$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf}"
 PLEGG="${PLEGG:-$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg}"
 PORT="${PORT:-18093}"
-DURATION_MIN="${DURATION_MIN:-1440}"          # 24h
+DURATION_MIN="${DURATION_MIN:-360}"           # 6h (ночной прогон: DURATION_MIN=1440)
 FWSP_EVERY_MIN="${FWSP_EVERY_MIN:-15}"        # период FWSP-хода
 CHAT_EVERY_MIN="${CHAT_EVERY_MIN:-30}"        # период chat-генерации
 LOGDIR="${LOGDIR:-$HERE/logs/soak-$(date +%Y%m%d-%H%M%S)}"
