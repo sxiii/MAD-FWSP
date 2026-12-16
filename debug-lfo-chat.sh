@@ -41,7 +41,7 @@ chat_probe() { # $1 = метка прогона
 run_once() { # $1 = метка, остальные = доп. флаги сервера
     local tag="$1"; shift
     echo; echo "########## прогон: $tag ($*) ##########"
-    HC_PLAIN=1 RUST_BACKTRACE=full MAD_VERIFY=1 "$SRV_BIN" \
+    RUST_BACKTRACE=full MAD_VERIFY=1 "$SRV_BIN" \
         --model "$M" --ngram "$PLEGG" --fwsp dry-run \
         --fwsp-journal "$D/fwsp-$tag.jsonl" \
         --port "$PORT" --ctx 65536 "$@" \

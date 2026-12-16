@@ -59,11 +59,10 @@ if [[ -n "${VRAM_USED:-}" && -n "${VRAM_TOTAL:-}" ]]; then
     fi
 fi
 
-# HC_PLAIN=1: fused-миксер движка не имеет AQ-кернелов (hc/fused.rs: Q8_0/Q5_K/Q6_K
-# только), а LFO GGUF использует AQ8 в hc_up/hc_down — fused-путь паникует
-# 'fused mixer: no kernel for AQ8'. unfused-путь (generic mv_aq) AQ-aware.
-# Fused AQ-кернелы — отдельная задача на производительность (TODO).
-HC_PLAIN=1 RUST_BACKTRACE=1 "$SRV_BIN" --model "$M" --ngram "$PLEGG" \
+# 2026-12-17: fused AQ4/AQ8 HC-кернелы готовы (vendor e9fc15c) и быстрее
+# unfused-пути (152.5 vs 141.4 tok/s, текст идентичен — test-fused-aq.sh).
+# HC_PLAIN больше не выставляется.
+RUST_BACKTRACE=1 "$SRV_BIN" --model "$M" --ngram "$PLEGG" \
     --fwsp dry-run --fwsp-journal "$JOURNAL" \
     --port "$PORT" --ctx 65536 \
     >"$LOGDIR/server.log" 2>&1 &

@@ -889,6 +889,16 @@ text; TTFT ≈ 59 ms, 145.6 tok/s (MTP on) / 164.0 tok/s (`--spec 0`), round
 median 6.1–6.9 ms, MAD_VERIFY 911/911 tensors 0 mismatches. Beacon trail:
 `took Gen → Run::start: entered → begin → ok, generation running`. DIAG
 beacons stay in until the soak passes; **6h soak re-run next** (v1.0 gate).
+**Fused AQ mixer kernels DONE (2026-12-17 00:03):** `unit_aq_hc.glsl`
+(2/4/8-bit, arithmetic term-for-term like `mv_aq`) + `hc_down/up_aq{4,8}.comp`
++ fused.rs mappings (vendor 9afd803, e9fc15c). Two findings on the way:
+LFO-58B mixer weights are **mixed-type** — AQ8 in blk.0–39 + output_hc but
+**AQ4 in blk.40 and the nextn hc head**; and `x4c` takes **vec4 indices**,
+not element indices (first attempt read `xsf` out of bounds → all-NaN
+logits, reported cleanly as a sampler error thanks to the failure paths).
+A/B harness `test-fused-aq.sh`: greedy 2-turn prompt, `HC_PLAIN=1` vs fused
+→ **TEXT IDENTICAL, 152.5 vs 141.4 tok/s, TTFT 69 vs 81 ms**. `HC_PLAIN=1`
+removed from soak/debug scripts; the 6h soak now runs the fused path.
 
 ---
 

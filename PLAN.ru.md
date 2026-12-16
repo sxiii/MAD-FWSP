@@ -896,6 +896,16 @@ TTFT ≈ 59 мс, 145.6 tok/s (MTP вкл) / 164.0 tok/s (`--spec 0`), меди�
 маяков: `took Gen → Run::start: entered → begin → ok, generation running`.
 DIAG-маяки останутся до прохождения soak; **следующий шаг — 6h soak**
 (релизный гейт v1.0).
+**Fused AQ-кернелы миксера ГОТОВЫ (2026-12-17 00:03):** `unit_aq_hc.glsl`
+(2/4/8 бит, арифметика term-for-term как в `mv_aq`) + `hc_down/up_aq{4,8}.comp`
++ маппинги в fused.rs (vendor 9afd803, e9fc15c). Два открытия по пути:
+hc-веса LFO-58B **разнотипные** — AQ8 в blk.0–39 + output_hc, но **AQ4 в
+blk.40 и nextn hc head**; и `x4c` принимает **индексы vec4**, а не элементов
+(первая попытка читала `xsf` за границей → all-NaN логиты, корректно
+донесённые как ошибка семплера благодаря путям отказов). A/B-харнесс
+`test-fused-aq.sh`: greedy 2-ходовой промпт, `HC_PLAIN=1` vs fused →
+**ТЕКСТ ИДЕНТИЧЕН, 152.5 vs 141.4 tok/s, TTFT 69 vs 81 мс**. `HC_PLAIN=1`
+убран из soak/debug-скриптов; 6h soak теперь гоняет fused-путь.
 
 ---
 
