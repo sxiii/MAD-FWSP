@@ -345,6 +345,12 @@ FWSP spec.
       incoming GDN recurrent state S per layer, and track the quiet prefill
       windows too — one more run separates "GDN state poisoned during
       prefill" from "hc_ffn kernel produces NaN" (vendor 41988e0).
+      ktrace10 confirmed layer 0 side 1 again but a single flag word hid the
+      other classes (and quiet windows never run — the prompt goes through
+      the `pf_*` prefill pipeline, not `record_window`). The flags are now
+      one word per buffer class (res / mixed / out / GDN-state, the last
+      covering S + conv window), printed together — the next run names the
+      guilty buffer outright (vendor a094584).
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 

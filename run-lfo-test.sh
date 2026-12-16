@@ -5,7 +5,7 @@
 set -u
 ENGINE_DIR="$HOME/ai-models/MAD-FWSP/vendor/MAD-Engine"
 LOG_DIR="$HOME/ai-models/MAD-FWSP/logs"
-LOG="$LOG_DIR/ktrace10.log"
+LOG="$LOG_DIR/ktrace11.log"
 mkdir -p "$LOG_DIR"
 
 # MAD_SYNC=1 (per-dispatch serialized submission) is the fault-attribution mode; it changes
