@@ -838,11 +838,16 @@ FWSP spec.
 
 ### Stage 5 — Integration, UX, polish (2–4 days)
 
-- [ ] Server flags: `--fwsp dry-run|apply|off`, `--fwsp-journal PATH`,
-      `--fwsp-max-rows`, TUI/HUD integration (show: applied nudges,
-      reload events, kill-switch).
-- [ ] Admin endpoints: `GET /fwsp/status`, `POST /fwsp/revert`,
-      `GET /fwsp/journal/tail`.
+- [x] Server flags (2026-12-16, vendor branch `mad-fwsp-aq` 3f3b5a8):
+      `--fwsp off|dry-run|apply`, `--fwsp-journal PATH`, `--fwsp-max-rows`
+      (1..=64, default 16 = Max_Selected); plegg magic-check at start;
+      kill-switch `FWSP_AUTO_APPLY=0` lowers apply→dry-run (startup log +
+      /fwsp/status). TUI/HUD display deferred.
+- [x] Admin endpoints (same commit): `GET /fwsp/status` (mode,
+      effective_mode, kill_switch, journal counts, last_turn),
+      `POST /fwsp/revert {turn_id?}` (fwsp-core revert, CORRUPT-refusal),
+      `GET /fwsp/journal/tail?n=N`. 404 without `--fwsp`; disk IO on
+      blocking tasks. Live smoke on :18093 (production :18090 untouched).
 - [x] Artifact manifest: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
       (+`.md`), deterministic (verified byte-identical re-run).
 - [x] Documentation (2026-12-16): `README.md` (+ `.ru`) updated with doc

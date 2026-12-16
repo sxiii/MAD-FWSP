@@ -842,11 +842,16 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 
 ### Этап 5 — Интеграция, UX, полировка (2–4 дня)
 
-- [ ] Серверные флаги: `--fwsp dry-run|apply|off`, `--fwsp-journal PATH`,
-      `--fwsp-max-rows`, интеграция с TUI/HUD (показ: применённые nudge,
-      reload-события, kill-switch).
-- [ ] Эндпоинты админки: `GET /fwsp/status`, `POST /fwsp/revert`,
-      `GET /fwsp/journal/tail`.
+- [x] Серверные флаги (2026-12-16, vendor-ветка `mad-fwsp-aq` 3f3b5a8):
+      `--fwsp off|dry-run|apply`, `--fwsp-journal PATH`, `--fwsp-max-rows`
+      (1..=64, дефолт 16 = Max_Selected); magic-check plegg при старте;
+      kill-switch `FWSP_AUTO_APPLY=0` понижает apply→dry-run (лог старта +
+      /fwsp/status). Отображение в TUI/HUD отложено.
+- [x] Эндпоинты админки (тот же коммит): `GET /fwsp/status` (mode,
+      effective_mode, kill_switch, счётчики журнала, last_turn),
+      `POST /fwsp/revert {turn_id?}` (revert из fwsp-core, CORRUPT-refusal),
+      `GET /fwsp/journal/tail?n=N`. 404 без `--fwsp`; дисковый IO на
+      blocking tasks. Live-смоук на :18093 (прод :18090 не тронут).
 - [x] Манифест артефактов: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
       (+`.md`), детерминирован (повторный прогон побайтово идентичен —
       проверено).

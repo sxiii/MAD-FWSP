@@ -58,6 +58,21 @@ q'    = clamp(round_even((v − bias) / scale), 0, 15)
 - `blend = 0.02` по умолчанию; при `loop_detected` — `repel`;
 - латент 1024 float/строку (aux-эмбеддер `Qwen3-Embedding-0.6B`).
 
+## Серверный контур (vendored MAD-Engine)
+
+Сервер, запущенный с `--fwsp off|dry-run|apply --ngram <sidecar.plegg>`,
+поднимает control-plane FWSP (ветка `mad-fwsp-aq`, локально):
+
+```
+GET  /fwsp/status          # режим, kill-switch, сводка журнала
+GET  /fwsp/journal/tail?n  # последние n строк журнала
+POST /fwsp/revert          # {"turn_id": "..."} или {} — откат
+```
+
+`FWSP_AUTO_APPLY=0` понижает apply до dry-run. Реверт использует тот же
+fwsp-core (CORRUPT-refusal). После revert — `POST /admin/ple-reload` с
+вернувшимися `rows` (тело ответа), чтобы живая таблица совпала с диском.
+
 ## Безопасность записи
 
 1. **Journal-first**: запись в journal (JSONL, `begin → write → finish`)
