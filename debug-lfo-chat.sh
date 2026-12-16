@@ -47,11 +47,22 @@ run_once() { # $1 = метка, остальные = доп. флаги серв
         --port "$PORT" --ctx 65536 "$@" \
         >"$D/server-$tag.log" 2>&1 &
     local srv=$!
-    sleep 8
-    if ! kill -0 "$srv" 2>/dev/null; then
-        echo "сервер не поднялся; tail server-$tag.log:"; tail -20 "$D/server-$tag.log"
+    # опрашиваем /health до 90 с вместо фиксированного sleep (холодный кэш = медленный старт)
+    local up=0
+    for i in $(seq 1 90); do
+        if ! kill -0 "$srv" 2>/dev/null; then
+            echo "сервер упал на ${i}-й секунде; tail server-$tag.log:"; tail -20 "$D/server-$tag.log"
+            return 1
+        fi
+        if curl -s -m 2 -o /dev/null "http://127.0.0.1:$PORT/health"; then up=1; break; fi
+        sleep 1
+    done
+    if (( ! up )); then
+        echo "сервер не отвечает на /health за 90 с; tail server-$tag.log:"; tail -20 "$D/server-$tag.log"
+        kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null; sleep 3
         return 1
     fi
+    echo "-- сервер готов за ${i} с"
     local code
     code=$(chat_probe "$tag") || true
     echo "-- /fwsp/status: $(curl -s -m 10 "http://127.0.0.1:$PORT/fwsp/status" | head -c 300)"
