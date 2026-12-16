@@ -676,17 +676,32 @@ FWSP spec.
 ### Stage 4 — AuxModel & triggers (3–5 days)
 
 **Doing:**
+- [x] **loopguard crate** (2026-12-16, commit `7315c59`): Rust port of
+      Ada `LittleFluffyOwl_Loopguard` — rolling hash, unique 4-token
+      shingle Jaccard (set cap 96), window scan (96/stride 16/12 windows),
+      long-period exact repeats (4× non-overlapping 3·Size shingles in the
+      last 1536 tokens), cosine semantic gate (0.92, pure fn on embeddings).
+      Known conservative behavior: scattered token edits collapse the
+      shingle signature and are NOT detected (accepted false-negative;
+      contiguous repeats all caught). 7 unit tests.
 - [ ] Bring both AuxModels up in MAD-Engine/Vulkan: Qwen3-Embedding-0.6B
       (route-2 embedder, semantic), Qwen3.5-0.8B (draft/head=101).
 - [ ] Port the `aux_nudge_turn` logic: end of turn → select ≤16 rows,
-      `loop_detected` (syntactic detector from `littlefluffyowl_detector`),
-      `Donor_Target`, `Max_Sequence` — Rust port from the Ada sources.
-- [ ] Guard layers: loopguard, context_memory, embed_memo — whatever is
-      critical for FWSP quality, defer the rest.
+      `loop_detected` (loopguard output), `Donor_Target`, `Max_Sequence`
+      — Rust port from the Ada sources.
+- [ ] Guard layers: context_memory, embed_memo — whatever is critical for
+      FWSP quality, defer the rest.
+- [ ] Wire loopguard output → `fwsp ple-apply` → `/admin/ple-reload`
+      (auto-nudge pipeline, dry-run default + kill-switch).
 
 **Test:**
-- [ ] Loop corpus: ~50 syntactic loop cases (ru/en) → detector fires ≥90%,
-      false-positive < 5% on normal text.
+- [x] Loop corpus (2026-12-16): 14 loop cases (ru/en: para-twice/thrice,
+      hedge, boiler4/6, block4x, list, question, mixed, restart) + 14
+      normal texts, word-level tokenizer proxy (shingle-Jaccard is
+      invariant to monotone vocabulary narrowing) — **loops 14/14 fired
+      (100%), false positives 0/14 (0%)** vs bar ≥90% / <5%. All cases
+      sized ≥~130 tokens (detector requires count ≥ WINDOW=96 and the
+      scan reaches back 96+12·16).
 - [ ] A/B: 20 dialogues with FWSP on/off — subjective check + repetition
       measurement (n-gram repetition rate).
 

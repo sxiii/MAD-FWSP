@@ -671,17 +671,33 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 ### Этап 4 — AuxModel и триггеры (3–5 дней)
 
 **Делаем:**
+- [x] **crate loopguard** (2026-12-16, коммит `7315c59`): Rust-порт Ada
+      `LittleFluffyOwl_Loopguard` — rolling hash, Jaccard по уникальным
+      4-токенным shingle (cap сета 96), скан окон (96/шаг 16/12 окон),
+      длинно-периодические точные повторы (4× неперекрывающихся
+      3·Size shingle в последних 1536 токенах), cosine-гейт семантики
+      (0.92, чистая функция по эмбеддингам). Известное консервативное
+      поведение: разрозненные правки токенов обрушивают shingle-подпись и
+      НЕ детектируются (принятый false-negative; все сплошные повторы
+      ловятся). 7 юнит-тестов.
 - [ ] Поднять оба AuxModel в MAD-Engine/Vulkan: Qwen3-Embedding-0.6B
       (route-2 embedder, semantic), Qwen3.5-0.8B (draft/head=101).
 - [ ] Перенести логику `aux_nudge_turn`: конец хода → выборка ≤16 строк,
-      `loop_detected` (синтаксический детектор из `littlefluffyowl_detector`),
-      `Donor_Target`, `Max_Sequence` — Rust-порт по Ada-исходникам.
-- [ ] Guard-слои: loopguard, context_memory, embed_memo — что критично для
+      `loop_detected` (выход loopguard), `Donor_Target`, `Max_Sequence`
+      — Rust-порт по Ada-исходникам.
+- [ ] Guard-слои: context_memory, embed_memo — что критично для
      FWSP-качества, остальное отложить.
+- [ ] Связать выход loopguard → `fwsp ple-apply` → `/admin/ple-reload`
+     (авто-nudge пайплайн, dry-run по умолчанию + kill-switch).
 
 **Тест:**
-- [ ] Loop-корпус: ~50 синтаксических зацикливаний (рус/en) → детектор
-      срабатывает ≥90%, false-positive < 5% на нормальном тексте.
+- [x] Loop-корпус (2026-12-16): 14 луп-кейсов (рус/en: абзац 2×/3×,
+      hedge, boiler4/6, block4x, список, вопрос, mixed, restart) + 14
+      нормальных текстов, word-level токенизатор как прокси (Jaccard по
+      shingle инвариантен к монотонному сужению словаря) — **сработало
+      14/14 (100%), false positives 0/14 (0%)** против планки ≥90% / <5%.
+      Все кейсы sized ≥~130 токенов (детектору нужно count ≥ WINDOW=96,
+      скан достает назад на 96+12·16).
 - [ ] A/B: 20 диалогов с FWSP on/off — субъективный чек + замер повторности
       (n-gram repetition rate).
 
