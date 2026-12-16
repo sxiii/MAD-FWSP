@@ -6,7 +6,10 @@ preserving the model's signature feature — **FWSP** (Forward Weight-Space
 Programming, aka *bounded packed-weight nudging / atomic tuning*).
 
 🇷🇺 Read this in Russian: [README.ru.md](README.ru.md) ·
-Full project plan: [PLAN.md](PLAN.md) ([рус](PLAN.ru.md))
+Full project plan: [PLAN.md](PLAN.md) ([рус](PLAN.ru.md)) ·
+FWSP spec: [docs/FWSP.md](docs/FWSP.md) ·
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+Licensing: [NOTICE](NOTICE)
 
 ## In a nutshell
 

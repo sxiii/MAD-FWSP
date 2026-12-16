@@ -6,7 +6,10 @@
 Programming, aka *bounded packed-weight nudging / atomic tuning*).
 
 🇬🇧 Read this in English: [README.md](README.md) ·
-Полный план проекта: [PLAN.ru.md](PLAN.ru.md) ([EN](PLAN.md))
+Полный план проекта: [PLAN.ru.md](PLAN.ru.md) ([EN](PLAN.md)) ·
+Спека FWSP: [docs/FWSP.md](docs/FWSP.md) ·
+Архитектура: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+Лицензии: [NOTICE](NOTICE)
 
 ## В двух словах
 

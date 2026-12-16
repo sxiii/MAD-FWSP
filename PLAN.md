@@ -845,10 +845,13 @@ FWSP spec.
       `GET /fwsp/journal/tail`.
 - [x] Artifact manifest: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
       (+`.md`), deterministic (verified byte-identical re-run).
-- [ ] Documentation: `README.md` (+ `.ru`), `docs/FWSP.md` (user spec),
-      `docs/ARCHITECTURE.md`.
-- [ ] License/attribution: Apache-2.0 inherited from the HF repo — check
-      compatibility and file a NOTICE.
+- [x] Documentation (2026-12-16): `README.md` (+ `.ru`) updated with doc
+      links; `docs/FWSP.md` (user spec, EN + RU summary);
+      `docs/ARCHITECTURE.md` (layers/crates/formats, EN + RU summary).
+- [x] License/attribution (2026-12-16): `NOTICE` (EN+RU) — weights
+      Apache-2.0 (inherited via LittleFluffyOwl-58B ← Qwen4-35B-A3B),
+      code MIT; `LICENSE` added (MIT, weights carve-out noted).
+      MIT ↔ Apache-2.0 mutually compatible for redistribution.
 
 **Final test:** full regression run (all stages), 24h server soak with
 periodic FWSP turns.
