@@ -430,9 +430,29 @@ FWSP spec.
       kernel) and the garbage MTP drafts (`tok=0xffffffff` right after
       prefill). Caveat recorded: earlier "scales layout" hypotheses were
       probe artifacts (probes read the HF blob / forgot the 32 B MFAQ header).
-- [ ] Remaining E2 work: GPU serve smoke (ktrace17 — expect coherent first
-      tokens now), non-sync (representative mode), then coherent-output check
-      + candle-oracle parity (64 tokens, L2 < 0.5%)
+- [x] **Embed fix confirmed; second poison localized** (ktrace17/18,
+      2026-12-16): with the `2*groups` fix the window entry is clean
+      (`hc_xn`/`res_in` 1024/1024 finite, gamma clean) — the embed bug is
+      dead. New prefill instrumentation (per-layer res scan, vendor
+      "diag: per-layer prefill residual nan_check") reported
+      `res NaN first after layer 0 side 1`. Two corrections found on audit:
+      (1) the side-1 check runs **after** the deferred GDN combine
+      (`pf.pre` folds side-0's `out`+`inj` into res) and **before** MoE
+      touches res (its combine is deferred too) — so the poison is
+      layer-0 **GDN's output path**, not MoE; the window's
+      `out=NaN layer 0 side 0` + `gdn_state=NaN pre-poisoned` agrees.
+      (2) the printed idx was garbage: `nan_check` writes idx to
+      `slot+16`, but with 40 layers that word collides with layer 32's
+      tag/idx — `idx=40960` belonged to layer 32, not layer 0 (the
+      "token 5" reading was wrong). Fixed with an explicit `idx_word`
+      push constant (window keeps `slot+16`, prefill uses `64+il` and
+      `104..110` for layer-0 pipeline checkpoints: mixed / inj0 / qkvz /
+      conv-out / delta-out / state / gdn-out; vendor cb5f774). ktrace19
+      will say which stage of layer-0 GDN first holds a NaN.
+- [ ] Remaining E2 work: root-cause the prefill layer-0 GDN poison (ktrace19
+      pipeline checkpoints), then GPU serve smoke, non-sync (representative
+      mode), coherent-output check + candle-oracle parity (64 tokens,
+      L2 < 0.5%)
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
