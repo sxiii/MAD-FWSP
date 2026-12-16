@@ -906,6 +906,18 @@ blk.40 и nextn hc head**; и `x4c` принимает **индексы vec4**, 
 `test-fused-aq.sh`: greedy 2-ходовой промпт, `HC_PLAIN=1` vs fused →
 **ТЕКСТ ИДЕНТИЧЕН, 152.5 vs 141.4 tok/s, TTFT 69 vs 81 мс**. `HC_PLAIN=1`
 убран из soak/debug-скриптов; 6h soak теперь гоняет fused-путь.
+**FWSP pre-soak тест ПРОЙДЕН (2026-12-17 00:11, `fwsp-test.sh`, 18/18):**
+этап A (офлайн, песочничья копия sidecar 12.8 GB — боевой файл не тронут):
+план (blend + repel), dry-run ничего не пишет, ход blend-0.02 — **корректный
+no-op** (3 строки перезаquantизовались в те же коды → `Skipped`, журнал чист),
+repel `--loop --blend 0.5` пишет 3 строки (sha256 меняется), журнал показывает
+3 `Applied`, revert возвращает файл **побайтово** (sha256 `f1f6d0ef…fbba`
+сходится), audit OK. Этап B (живой сервер): `/fwsp/status`
+effective_mode=dry-run, journal/tail отвечает, `revert {}` →
+`{"reverted":[]}`, чат HTTP 200; kill-switch (проход `--fwsp apply` +
+`FWSP_AUTO_APPLY=0` → `kill_switch:true`, понижен до dry-run, предупреждение
+в логе). **Все компоненты v1.0 проверены по отдельности — ночной soak
+остался последним гейтом.**
 
 ---
 

@@ -899,6 +899,18 @@ logits, reported cleanly as a sampler error thanks to the failure paths).
 A/B harness `test-fused-aq.sh`: greedy 2-turn prompt, `HC_PLAIN=1` vs fused
 → **TEXT IDENTICAL, 152.5 vs 141.4 tok/s, TTFT 69 vs 81 ms**. `HC_PLAIN=1`
 removed from soak/debug scripts; the 6h soak now runs the fused path.
+**FWSP pre-soak test PASSED (2026-12-17 00:11, `fwsp-test.sh`, 18/18):**
+stage A (offline, 12.8 GB sandbox copy of the sidecar — production file
+untouched): plan build (blend + repel), dry-run writes nothing, blend-0.02
+turn is a **correct no-op** (3 rows re-quantize to identical codes →
+`Skipped`, journal stays clean), repel `--loop --blend 0.5` writes 3 rows
+(sha256 changes), journal shows 3 `Applied`, revert restores the file
+**byte-identical** (sha256 `f1f6d0ef…fbba` matches), audit OK. Stage B
+(live server): `/fwsp/status` effective_mode=dry-run, journal/tail answers,
+`revert {}` → `{"reverted":[]}`, chat HTTP 200; kill-switch pass
+(`--fwsp apply` + `FWSP_AUTO_APPLY=0` → `kill_switch:true`, lowered to
+dry-run, warning in server log). **All v1.0 components verified
+individually — the overnight soak is the last gate.**
 
 ---
 
