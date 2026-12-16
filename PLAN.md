@@ -408,8 +408,31 @@ FWSP spec.
       (localized poison). The ktrace15 freeze was silently skipped — the
       window runs on its own `wscratch` arena — fixed, and `nan_check` now
       also records the first bad element index per slot (`nan_idx` line).
-- [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
-      then coherent-output check + smoke vs oracle
+- [x] **ROOT CAUSE found and fixed: `embed_aq.comp` read the MFAQ biases from
+      the wrong zone** (ktrace16 → isolated repro, 2026-12-16, vendor b00b762).
+      The ktrace16 `nan_freeze` showed the residual right after embed was
+      garbage (`-8.355e9` repeats = code bytes reinterpreted as bf16, NaN at
+      index 704), i.e. the poison is the token embedding itself — the whole
+      NaN chain (res → hc_norm scale → xn → logits) follows from one NaN.
+      Forensics first exonerated everything else: `MAD_VERIFY` (GPU-side
+      checksums) 0 mismatches; the GGUF rows are byte-exact vs the HF source
+      (scales at row+2048, biases at row+2112, verified against downloaded
+      HF blobs); CPU decode of every token is clean. An isolated test
+      (`embed_dbg.rs`: engine-exact Bar upload + `[8,1,1]` dispatch)
+      reproduced garbage embeddings on the GPU alone, and a debug build that
+      dumped the kernel's raw scale/bias u16s pinpointed it: the kernel read
+      biases at `row + wbytes + 4*groups + 2g` — past the row end (the scales
+      zone is `groups*2` B, so biases start at `2*groups`, not `4*groups`) —
+      reinterpreting the **next row's codes** as bf16 biases. One-line fix
+      (`2u * groups`); the isolated test now asserts exact parity with the CPU
+      decode for toks 22082/0/1/12345 and stays as a regression guard. This
+      also explains the pre-poisoned GDN state (prefill embeds with the same
+      kernel) and the garbage MTP drafts (`tok=0xffffffff` right after
+      prefill). Caveat recorded: earlier "scales layout" hypotheses were
+      probe artifacts (probes read the HF blob / forgot the 32 B MFAQ header).
+- [ ] Remaining E2 work: GPU serve smoke (ktrace17 — expect coherent first
+      tokens now), non-sync (representative mode), then coherent-output check
+      + candle-oracle parity (64 tokens, L2 < 0.5%)
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
