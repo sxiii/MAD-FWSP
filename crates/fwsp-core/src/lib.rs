@@ -11,6 +11,7 @@
 //!   * [`apply`] — turn-исполнение, revert, audit, лимиты, kill-switch.
 
 pub mod apply;
+pub mod inter;
 pub mod journal;
 pub mod nudge;
 

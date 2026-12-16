@@ -82,6 +82,46 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| default_journal(&arg));
 
     match cmd {
+        // plegg-адаптер: plan.target.path — файл *.plegg, ops те же
+        "ple" | "ple-apply" => {
+            let plan: Plan = serde_json::from_str(&std::fs::read_to_string(&arg)?)?;
+            let t = fwsp_core::inter::plegg_target(std::path::Path::new(&plan.target.path))?;
+            let j = Journal::open(&jarg)?;
+            let ops = plan
+                .ops
+                .iter()
+                .map(|o| fwsp_core::apply::Op {
+                    row: o.row,
+                    donor_row: o.donor_row,
+                    blend: o.blend,
+                    mode: match o.mode.as_str() {
+                        "blend" => fwsp_core::apply::Mode::Blend,
+                        "repel" => fwsp_core::apply::Mode::Repel,
+                        m => {
+                            eprintln!("ple: режим {m} не поддерживается (blend|repel)");
+                            std::process::exit(2);
+                        }
+                    },
+                    values: o.values.clone(),
+                })
+                .collect::<Vec<_>>();
+            let rep = fwsp_core::inter::run_ple_turn(
+                &t,
+                &j,
+                &ops,
+                &plan.turn_id,
+                cmd == "ple-apply",
+            )?;
+            for out in &rep.outcomes {
+                println!("{out:?}");
+            }
+            println!(
+                "ple {}: {} ops, journal={}",
+                plan.turn_id,
+                rep.outcomes.len(),
+                jarg
+            );
+        }
         "dry-run" | "apply" => {
             let plan: Plan = serde_json::from_str(&std::fs::read_to_string(&arg)?)?;
             let t = target(&plan.target);

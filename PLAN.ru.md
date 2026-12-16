@@ -613,6 +613,13 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 - [x] `revert` / rollback по turn_id (CORRUPT-refusal при внешнем изменении
       файла); canary-проверка после N записей — остаётся (нужен сервер);
 - [x] Лимиты: `Max_Selected=16` строк/ход, dry-run по умолчанию;
+- [x] **Связка fwsp ↔ plegg** (2026-12-16): модуль `inter` — адаптер
+      интерлиaved-строк 80 B (`split_row`/`pack_row`, scales/biases
+      сохраняются), `run_ple_turn` journal-first с read-back verify;
+      CLI `fwsp ple` / `ple-apply`. Живой цикл на реальном sidecar 12.8 GB:
+      blend 0.02 → корректно «unchanged» (спека: blend не всегда overcome
+      квантизацию), blend 0.5 → applied → reverted → полный побайтовый
+      verify 160M строк против GGUF снова чист;
 - [x] Отдельный режим `Run_Turn_Fit` (`mode=fit`, scope weight+scales+biases,
       bias=min / scale=(max-min)/15, flat→scale=1) — явный opt-in.
 

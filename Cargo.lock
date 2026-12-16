@@ -141,6 +141,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "oqe-conv",
+ "plegg",
  "proptest",
  "serde",
  "serde_json",

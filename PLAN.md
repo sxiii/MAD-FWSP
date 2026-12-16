@@ -619,6 +619,13 @@ FWSP spec.
       outside the journal); canary check after N records — remains (needs
       the server);
 - [x] Limits: `Max_Selected=16` rows/turn, dry-run by default;
+- [x] **fwsp ↔ plegg link** (2026-12-16): `inter` module — 80 B
+      interleaved-row adapter (`split_row`/`pack_row`, scales/biases
+      preserved), `run_ple_turn` journal-first with read-back verify;
+      `fwsp ple` / `ple-apply` CLI. Live cycle on the real 12.8 GB
+      sidecar: blend 0.02 → correctly "unchanged" (spec: blend may not
+      overcome quantization), blend 0.5 → applied → reverted → full
+      160M-row byte-equal verify vs the GGUF again;
 - [x] Separate `Run_Turn_Fit` mode (`mode=fit`, scope weight+scales+biases,
       bias=min / scale=(max-min)/15, flat group → scale=1) — explicit opt-in.
 

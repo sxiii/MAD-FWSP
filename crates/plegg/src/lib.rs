@@ -44,7 +44,7 @@ pub struct Header {
 }
 
 impl Header {
-    fn to_bytes(&self) -> anyhow::Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> anyhow::Result<Vec<u8>> {
         let mut b = vec![0u8; HEADER_BYTES as usize];
         b[0..8].copy_from_slice(MAGIC);
         b[8..12].copy_from_slice(&self.version.to_le_bytes());
