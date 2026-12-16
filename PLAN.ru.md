@@ -771,8 +771,33 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       реальном чекпоинте эмбеддера → 16 равномерно разложенных строк,
       dry-run `fwsp aux` → все 16 "unchanged" при blend 0.02 (корректно по
       спеке на реальных данных), applied=0, без ошибок.**
-- [ ] Guard-слои: context_memory, embed_memo — что критично для
-     FWSP-качества, остальное отложить.
+- [x] Guard-слои — ГОТОВО (2026-12-16): новый крейт `guard` с 1:1
+     Rust-портами двух критичных Ada SPARK-модулей (чистая логика, без
+     I/O — SQLite/FFI-границы остаются снаружи, как в оригиналах):
+     * `embed_memo` (порт `LittleFluffyOwl_Embed_Memo`): ограниченная
+       memo-таблица эмбеддингов, FIFO-вытеснение последних MAX_ENTRIES=1024
+       различных ключей ≤ MAX_KEY=4096 B, lookup = полное сравнение строк
+       (T1), lookup НЕ освежает позицию FIFO (T2), restore обновляет значение
+       на месте; структура = BTreeMap<seq,(key,value)> + HashMap<key,seq>
+       (без бага сдвига позиций наивной VecDeque-версии); `with_capacity`
+       для тестов вытеснения.
+     * `context_memory` (порт `LittleFluffyOwl_Context_Memory`):
+       `slot_for` (identity mod 2^32), `active_cap` (0→default 128k, кламп
+       [1,advertised]), `alternate_law_anchor` (1:1 incl. все насыщающие
+       клампы + краевые ветки VT==Cap→Cap/2, ≤0→0, ≥2e9→Natural'Last),
+       `estimate_tokens` (chars/4), `relevance` (distinct ASCII-alnum
+       слова ≥3 символов, lower-case, ≤128 слов, кап 64 симв. — ASCII-only
+       word-символы faithfully по оригиналу), `chunk_windows`
+       (перекрывающиеся [first,last), шаг size−overlap, ≤4096),
+       `lru_victim` (мин. last_used, при равенстве — меньше hits, 1-based/
+       0=пусто), `reclaim_count`, `swap_budget` (≤3), `is_duplicate`,
+       `in_swap_window` [100k,128k], `is_protected`.
+      10 юнит-тестов проходят (порядок вытеснения incl. follow-up на 100
+      вставок, non-refresh FIFO, полное сравнение ключей, монотонность
+      anchor + границы окна, арифметика chunk, регистр/min-len/ASCII
+      relevance, tie-break LRU). Остальные guard-слои (treemem retrieval,
+      knowledge verifier и т.п.) остаются DEFERRED по clause «что
+      критично».
 - [x] Связать выход loopguard → `fwsp ple-apply` → `/admin/ple-reload`
      (авто-nudge пайплайн, dry-run по умолчанию + kill-switch) — ГОТОВО
      (2026-12-16): новая команда `fwsp ple-turn` = точка входа конца хода:

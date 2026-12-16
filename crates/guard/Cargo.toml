@@ -1,0 +1,11 @@
+[package]
+name = "guard"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+name = "guard"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = { workspace = true }

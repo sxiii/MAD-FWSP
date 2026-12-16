@@ -770,8 +770,32 @@ FWSP spec.
       empty). **Live: 40 ids on the real embedder checkpoint → 16 spread
       rows, dry-run `fwsp aux` → all 16 "unchanged" at blend 0.02
       (spec-correct on real data), applied=0, no errors.**
-- [ ] Guard layers: context_memory, embed_memo — whatever is critical for
-      FWSP quality, defer the rest.
+- [x] Guard layers — DONE (2026-12-16): new crate `guard` with 1:1 Rust
+      ports of the two critical Ada SPARK modules (pure logic, no I/O —
+      SQLite/FFI boundaries stay outside per the originals):
+      * `embed_memo` (port of `LittleFluffyOwl_Embed_Memo`): bounded
+        embedding memo, FIFO eviction of the newest MAX_ENTRIES=1024
+        distinct keys ≤ MAX_KEY=4096 B, lookup = full string comparison
+        (T1), lookup does NOT refresh FIFO position (T2), restore updates
+        value in place; structure = BTreeMap<seq,(key,value)> +
+        HashMap<key,seq> (no position-shift bug of the naive VecDeque
+        version); `with_capacity` for eviction tests.
+      * `context_memory` (port of `LittleFluffyOwl_Context_Memory`):
+        `slot_for` (identity mod 2^32), `active_cap` (0→128k default,
+        clamp [1,advertised]), `alternate_law_anchor` (1:1 incl. all
+        saturating clamps + edge branches VT==Cap→Cap/2, ≤0→0, ≥2e9→
+        Natural'Last), `estimate_tokens` (chars/4), `relevance` (distinct
+        ASCII-alnum words ≥3 chars, lower-case, ≤128 words, 64-char cap —
+        ASCII-only word chars faithful to the original), `chunk_windows`
+        (overlapping [first,last), step size−overlap, ≤4096),
+        `lru_victim` (min last_used, tie → fewer hits, 1-based/0=empty),
+        `reclaim_count`, `swap_budget` (≤3), `is_duplicate`,
+        `in_swap_window` [100k,128k], `is_protected`.
+      10 unit tests pass (eviction order incl. 100-insert follow-up, FIFO
+      non-refresh, full-key comparison, anchor monotonicity + window
+      bounds, chunk math, relevance case/min-len/ASCII, LRU tie-break).
+      Other guard layers (treemem retrieval, knowledge verifier, etc.)
+      remain DEFERRED per the "whatever is critical" clause.
 - [x] Wire loopguard output → `fwsp ple-apply` → `/admin/ple-reload`
       (auto-nudge pipeline, dry-run default + kill-switch) — DONE
       (2026-12-16): new `fwsp ple-turn` command = end-of-turn entry point:
