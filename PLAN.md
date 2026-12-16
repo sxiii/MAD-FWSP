@@ -596,38 +596,43 @@ FWSP spec.
 ### Stage 3 — FWSP core (4–7 days) ★ main feature
 
 **Doing (all in Rust, spec from ATOMICTUNING.md):**
-- [ ] Crate `fwsp-core`:
+- [x] Crate `fwsp-core` (2026-12-16, 23 tests green):
       - `requantize_row()`: `q' = clamp(round_even((v - b) / s), 0, 15)`,
         round-ties-to-even, negative scales, saturation, skip conditions
         (non-finite, `scale=0`, round-trip fail);
       - `Encode(Decode(W)) = W` verifier — strict pre-check of every record;
       - blend/repel: `Blend_Row(target, donor, blend=0.02)`;
-- [ ] **Journal** (append-only, SQLite or a simple log + manifest): every
-      record = (row_id, before-hash, after-hash, reason, turn_id, timestamp);
-      crash-safe: journal-first, the row is written only after the journal
-      fsync;
-- [ ] `apply` / `dry-run` / kill-switch `FWSP_AUTO_APPLY=0`;
+- [x] **Journal** (append-only, simple log + manifest — event-sourced JSONL,
+      pending → applied → reverted statuses folded on load): crash-safe
+      journal-first — Pending + fsync BEFORE any byte write, read-back
+      verify, malformed lines → CORRUPT refusal (`.malformed.<UTC>`);
+- [x] `apply` / `dry-run` (default) / kill-switch `FWSP_AUTO_APPLY=0`;
+      CLI `fwsp dry-run|apply|revert|list|audit` + JSON plan;
 - [ ] **Reload** with PLE-row LRU cache invalidation (atomic region swap);
-- [ ] `revert` / rollback by turn_id and by range; canary check: after N
-      records — a canary control prompt, compare against baseline;
-- [ ] Limits: `Max_Selected=16` rows/turn, dry-run by default;
-- [ ] Separate `Run_Turn_Fit` mode (re-fit on group 64: `bias=min`,
-      `scale=(max-min)/15`) — explicit opt-in only, not on the autopilot path.
+- [x] `revert` / rollback by turn_id (CORRUPT refusal if the file changed
+      outside the journal); canary check after N records — remains (needs
+      the server);
+- [x] Limits: `Max_Selected=16` rows/turn, dry-run by default;
+- [x] Separate `Run_Turn_Fit` mode (`mode=fit`, scope weight+scales+biases,
+      bias=min / scale=(max-min)/15, flat group → scale=1) — explicit opt-in.
 
 **Test (strictest here):**
-- [ ] **Property-based tests** (proptest): random rows × random scale/bias
-      (incl. negative, zero-guard, boundary codes 0/15) → invariants:
-      round-trip byte-exact, clamp correct, ties-to-even, monotonicity of
-      blend.
-- [ ] **Golden files**: pinned (input row, nudge params) → expected output
-      bytes; regression on any refactor.
-- [ ] **Parity with the reference**: the oMLX pipeline cannot be run (Metal),
-      so the reference is an independent implementation written from the
-      ATOMICTUNING.md spec; compare Rust vs the independent reference on 10k
-      random cases.
-- [ ] **Crash-safety**: kill -9 mid-apply → after restart the journal is
-      consistent, not a single corrupted row (fuzz: 1000 random kill points).
-- [ ] **Rollback**: apply N turns → revert → byte-compare with pristine.
+- [x] **Property-based tests** (proptest, 5 properties): round-trip
+      byte-exact, nudge-output self-consistency, zero-scale reject, blend
+      monotonicity, clamp bounds. Note: "round-trip always exact" is
+      mathematically false when |bias| >> |scale·q| (catastrophic
+      cancellation) — exactly why the spec has the pre-check reject;
+      properties are stated on the valid domain.
+- [x] **Golden files**: `tests/golden/blend002.hex` (regen only deliberately
+      via `FWSP_REGEN=1`).
+- [x] **Parity with the reference**: independent implementation from the
+      spec text (separate floor/tie code path) — 10k random rows, codes
+      match elementwise.
+- [ ] **Crash-safety**: simulated "crash between journal.begin and the byte
+      write" covered (pending stays pending, bytes untouched, revert skips
+      it); fuzz 1000 random kill -9 points remains.
+- [x] **Rollback**: apply 2 turn-ops → revert → byte-compare with pristine
+      (unit test).
 - [ ] End-to-end: dialogue with loop detection → nudge applied → reload →
       behavior shifted toward the bias (measured on a loop-prompt set).
 

@@ -3,7 +3,8 @@ resolver = "2"
 members = [
     "crates/lfo-tools",
     "crates/oqe-conv",
-    # E2+: "crates/fwsp-core", "crates/plegg"
+    "crates/fwsp-core",
+    # E3+: "crates/plegg"
 ]
 exclude = ["vendor"]
 

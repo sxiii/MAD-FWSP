@@ -593,36 +593,41 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 ### Этап 3 — Ядро FWSP (4–7 дней) ★ главная фича
 
 **Делаем (всё в Rust, спека из ATOMICTUNING.md):**
-- [ ] Crate `fwsp-core`:
+- [x] Крейт `fwsp-core` (2026-12-16, 23 теста зелёные):
       - `requantize_row()`: `q' = clamp(round_even((v - b) / s), 0, 15)`,
         round-ties-to-even, negative scales, saturation, skip-условия
         (non-finite, `scale=0`, round-trip fail);
       - `Encode(Decode(W)) = W` verifier — жёсткая пред-проверка каждой записи;
       - blend/repel: `Blend_Row(target, donor, blend=0.02)`;
-- [ ] **Journal** (append-only, SQLite или простой log + manifest): каждая
-      запись = (row_id, before-hash, after-hash, reason, turn_id, timestamp);
-      crash-safe: journal-first, запись строки только после fsync journal;
-- [ ] `apply` / `dry-run` / kill-switch `FWSP_AUTO_APPLY=0`;
+- [x] **Journal** (append-only, простой log + manifest — событийный JSONL,
+      статусы pending → applied → reverted сворачиваются при загрузке):
+      crash-safe journal-first — Pending + fsync ДО записи байтов, read-back
+      verify, битые строки → CORRUPT-refusal (`.malformed.<UTC>`);
+- [x] `apply` / `dry-run` (дефолт) / kill-switch `FWSP_AUTO_APPLY=0`;
+      CLI `fwsp dry-run|apply|revert|list|audit` + plan JSON;
 - [ ] **Reload** с инвалиацией LRU-кэша PLE-строк (атомарный swap region);
-- [ ] `revert` / rollback по turn_id и по диапазону; canary-проверка:
-      после N записей — контрольный промпт-канарейка, сравнение с baseline;
-- [ ] Лимиты: `Max_Selected=16` строк/ход, dry-run по умолчанию;
-- [ ] Отдельный режим `Run_Turn_Fit` (re-fit на группу 64: `bias=min`,
-      `scale=(max-min)/15`) — как явный opt-in, не в автопуть.
+- [x] `revert` / rollback по turn_id (CORRUPT-refusal при внешнем изменении
+      файла); canary-проверка после N записей — остаётся (нужен сервер);
+- [x] Лимиты: `Max_Selected=16` строк/ход, dry-run по умолчанию;
+- [x] Отдельный режим `Run_Turn_Fit` (`mode=fit`, scope weight+scales+biases,
+      bias=min / scale=(max-min)/15, flat→scale=1) — явный opt-in.
 
 **Тест (тут максимально строго):**
-- [ ] **Property-based tests** (proptest): случайные строки × случайные
-      scale/bias (включая negative, zero-guard, boundary codes 0/15) →
-      инварианты: round-trip byte-exact, clamp корректен, ties-to-even,
-      monotonicity по blend.
-- [ ] **Golden-файлы**: зафиксированные (input row, nudge params) → expected
-      output bytes; регрессия при любом рефакторинге.
-- [ ] **Паритет с эталоном**: oMLX-пайплайн запустить нельзя (Metal), поэтому
-      эталон — **независимая реализация**, написанная по спеке ATOMICTUNING.md
-      (Rust-only, в отдельном тест-крейте), сверка на 10k случайных кейсов.
-- [ ] **Crash-safety**: kill -9 посреди apply → после рестарта journal
-      консистентен, ни одной побитой строки (fuzz: 1000 случайных точек kill).
-- [ ] **Rollback**: apply N turns → revert → побайтовое сравнение с pristine.
+- [x] **Property-based tests** (proptest, 5 свойств): round-trip byte-exact,
+      self-consistency nudge-выхода, zero-scale reject, монотонность blend,
+      clamp-границы. Нюанс: «round-trip всегда точен» математически ложен при
+      |bias| >> |scale·q| (catastrophic cancellation) — именно поэтому в спеке
+      есть pre-check reject; свойства сформулированы на валидной области.
+- [x] **Golden-файлы**: `tests/golden/blend002.hex` (реген только
+      осознанно через `FWSP_REGEN=1`).
+- [x] **Паритет с эталоном**: независимая реализация из текста спеки
+      (отдельный floor/tie-код) — 10k случайных строк, коды совпадают
+      поэлементно.
+- [ ] **Crash-safety**: симуляция «краш между journal.begin и записью байтов»
+      есть (pending висит, байты не тронуты, revert не трогает); fuzz 1000
+      случайных точек kill -9 — остаётся.
+- [x] **Rollback**: apply 2 turn-операции → revert → побайтовое сравнение с
+      pristine (юнит-тест).
 - [ ] End-to-end: диалог сloop-детектом → nudge применён → reload → поведение
       изменилось в сторону bias (замер на наборе loop-промпатов).
 

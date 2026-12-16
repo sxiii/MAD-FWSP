@@ -1,0 +1,21 @@
+[package]
+name = "fwsp-core"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+name = "fwsp_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fwsp"
+path = "src/bin/fwsp.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+oqe-conv = { path = "../oqe-conv" }
+
+[dev-dependencies]
+proptest = "1"
