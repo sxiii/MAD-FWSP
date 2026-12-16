@@ -6,9 +6,12 @@
 //! Composite-блок AQ-тензора (self-describing):
 //!   [32 B header] magic "MFAQ" | ver u32=1 | bits u32 | group_size u32 |
 //!                 row_words u32 | row_count u64 | pad 8B
-//!   [weight]  row_count × row_words × u32 (packed codes, low-first)
-//!   [scales]  row_count × groups × bf16
-//!   [biases]  row_count × groups × bf16
+//!   далее row_count строк, каждая построчно интерлизована:
+//!     [weight]  row_words × u32 (packed codes, low-first)
+//!     [scales]  groups × bf16
+//!     [biases]  groups × bf16
+//!   (row_bytes = row_words·4 + 2·groups·2; так читают gguf::Model::rows,
+//!    ядра w16_aq/unit_aq и CPU deq_aq в MAD-Engine)
 //!GGUF dims при этом — ЛОГИЧЕСкие value-dims (dims[0] = k, внутреннее).
 
 use anyhow::{Context, Result};

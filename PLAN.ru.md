@@ -272,6 +272,13 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 - [x] **Смоук-загрузка проходит**: `amd-engine info` → profile
       "LittleFluffyOwl-58B MAD-AQ", ngram bundled AQ4 80 B/row 11.92 GiB,
       912 тензоров, конфиг прочитан (40 trunk / 256 экспертов / vocab 248320)
+- [x] **Баг MFAQ-лейаута найден и исправлен**: контракт движка —
+      построчно интерлизованные `[codes|scales|biases]` (`Model::rows` =
+      header + r·row_bytes, ядра `w16_aq`/`unit_aq`, CPU `deq_aq`), но
+      конвертер писал секционно `все-коды‖все-scales‖все-biases` — GPU
+      декодировал мусор, первый запрос уронил страницу (device lost).
+      Конвертер теперь интерлизует каждый AQ-блоб (`aq_interleave`);
+      пересборка 911/911 verify OK, aq_parity OK
 
 - [ ] Осталось в E2: GPU-смоук серва (AQ-кернелы исполнятся впервые),
       затем смоук против оракула

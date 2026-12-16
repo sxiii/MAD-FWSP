@@ -3,7 +3,8 @@
 //! Ключевой факт (проверено, docs/TENSOR_MAPPING.md): физический layout
 //! квантованных тензоров LFO уже совпадает с GGUF (k — внутреннее измерение,
 //! e — внешнее), поэтому конверсия = relabel dims + composite-упаковка
-//! (weight||scales||biases + MFAQ-header), fusion по внешним осям = concat,
+//! (MFAQ-header + построчно [codes|scales|biases]; секционные промежуточные
+//! блобы интерлизованы в aq_interleave), fusion по внешним осям = concat,
 //! де-fuse = slice. Единственный межстрочный interleave — eh_proj (MTP).
 //!
 //! Запуск:
@@ -71,7 +72,8 @@ impl Ctx {
         Ok(self.shard_for(key)?.tensor_bytes(key)?.to_vec())
     }
 
-    /// Composite AQ blob одного источника (weight||scales||biases + header).
+    /// Composite AQ blob одного источника: секционно [hdr][weight][scales][biases]
+    /// (интерлизовка по строкам — в aq_interleave на финальной сборке).
     fn aq_blob(&self, key: &str) -> Result<(Vec<u8>, QuantSpec, u32, u64)> {
         let stem = key.strip_suffix(".weight").unwrap_or(key);
         let spec = self.spec(stem)?;
@@ -286,6 +288,51 @@ fn row_values_groups(d: &[u8], spec: QuantSpec, row_words: u32) -> Result<usize>
     Ok(row_values / spec.group_size)
 }
 
+/// Flat-секционный MFAQ-блоб `[hdr][codes: rc·wrow][scales: rc·srow][biases: rc·srow]`
+/// → построчно интерлизованный `[hdr] + rc × (wrow‖srow‖srow)`.
+/// Контракт движка (vendor MAD-Engine): gguf::Model::rows даёт строку как
+/// `header + r·row_bytes`, ядра w16_aq/unit_aq и CPU deq_aq читают
+/// `[codes|scales|biases]` внутри строки. Все transform-ветки build_blob
+/// собирают секционно — интерлизовка применяется один раз здесь.
+fn aq_interleave(blob: &[u8]) -> Result<Vec<u8>> {
+    let (bits, gs, row_words, row_count) = oqe_conv::gguf_write::parse_aq_header(&blob[..32])?;
+    anyhow::ensure!(bits == 2 || bits == 4 || bits == 8, "MFAQ bits {bits}");
+    let values_per_row = row_words as usize * (32 / bits as usize);
+    anyhow::ensure!(
+        values_per_row % gs as usize == 0,
+        "MFAQ: {values_per_row} values не делится на gs {gs}"
+    );
+    let wrow = row_words as usize * 4;
+    let srow = (values_per_row / gs as usize) * 2;
+    let rc = row_count as usize;
+    let w_total = wrow * rc;
+    let s_total = srow * rc;
+    anyhow::ensure!(
+        blob.len() == 32 + w_total + 2 * s_total,
+        "MFAQ: секции {} B, а блоб {} B",
+        32 + w_total + 2 * s_total,
+        blob.len()
+    );
+    let mut out = Vec::with_capacity(blob.len());
+    out.extend_from_slice(&blob[..32]);
+    for r in 0..rc {
+        out.extend_from_slice(&blob[32 + r * wrow..32 + (r + 1) * wrow]);
+        out.extend_from_slice(&blob[32 + w_total + r * srow..32 + w_total + (r + 1) * srow]);
+        out.extend_from_slice(&blob[32 + w_total + s_total + r * srow..32 + w_total + s_total + (r + 1) * srow]);
+    }
+    Ok(out)
+}
+
+/// build_blob + обязательная интерлизовка AQ-блобов (см. aq_interleave).
+fn build_blob_mq(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
+    let b = build_blob(ctx, e).with_context(|| format!("{}: build", e.target))?;
+    if matches!(e.quant, "aq2" | "aq4" | "aq8") {
+        aq_interleave(&b)
+    } else {
+        Ok(b)
+    }
+}
+
 /// cursor по байтовому буферу для парсинга GGUF (verify-режим)
 struct Cur<'a> {
     d: &'a [u8],
@@ -412,7 +459,7 @@ fn verify(out_path: &Path, plan: &[PlanEntry], ctx: &Ctx) -> Result<()> {
             raw.len() as u64
         } as usize;
         let got = &raw[off..end];
-        let want = build_blob(ctx, e).with_context(|| format!("{}: build", e.target))?;
+        let want = build_blob_mq(ctx, e).with_context(|| format!("{}: build", e.target))?;
         // сверяем префикс want (got обрезан выравниванием/следующим)
         let n = want.len().min(got.len());
         if got[..n] == want[..n] && got.len() >= want.len() {
@@ -493,7 +540,7 @@ fn main() -> Result<()> {
     let mut tensors = Vec::with_capacity(plan.len());
     let t0 = std::time::Instant::now();
     for (n, e) in plan.iter().enumerate() {
-        let data = build_blob(&ctx, e)
+        let data = build_blob_mq(&ctx, e)
             .with_context(|| format!("{}: {}", e.target, e.sources[0]))?;
         // тип каталога — из ФАКТИЧНОЙ спеки конфига (MFAQ внутри blob атонарный);
         // строка кванта в плане — только подсказка/проверка

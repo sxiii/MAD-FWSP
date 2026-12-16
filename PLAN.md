@@ -279,6 +279,13 @@ FWSP spec.
 - [x] **Smoke load passes**: `amd-engine info` → profile
       "LittleFluffyOwl-58B MAD-AQ", ngram bundled AQ4 80 B/row 11.92 GiB,
       912 tensors, config read (40 trunk / 256 experts / vocab 248320)
+- [x] **MFAQ layout bug found & fixed**: the engine contract is per-row
+      interleaved `[codes|scales|biases]` (`Model::rows` = header + r·row_bytes,
+      kernels `w16_aq`/`unit_aq`, CPU `deq_aq`), but the converter wrote
+      section-flat `all-codes‖all-scales‖all-biases` — GPU decoded garbage,
+      first request page-faulted (device lost). Converter now interleaves
+      every AQ blob (`aq_interleave`); reconverted 911/911 verify OK,
+      aq_parity OK
 
 - [ ] Remaining E2 work: GPU serve smoke (AQ kernels execute for the first
       time), then smoke vs oracle
