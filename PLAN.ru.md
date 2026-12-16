@@ -709,9 +709,32 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       310 тензоров, 1.12 GiB, 2.3 с. **Живой тест: `llama-server
       --embedding` на CPU — health ok, 3×1024 векторов,
       cos(same)=1.0, cos(diff)=0.31.**
-- [ ] E4b.2: draft Qwen3.5-0.8B (архитектура qwen3_5 SSM — конверт
-      посложнее: ssm-тензоры, контракты gated delta net по
-      `conversion/qwen.py Qwen3_5TextModel`).
+- [x] E4b.2: draft Qwen3.5-0.8B — ГОТОВО (2026-12-16): в mlx2gguf добавлен
+      путь `qwen35` (авто-детект по `text_config`). Ключевые находки:
+      (a) HF `q_proj` с `attn_output_gate` — per-head чередование
+      `[q_h|gate_h]` (в transformers `chunk(2, dim=-1)` после view) —
+      байтово-идентичная копия в `attn_q`; (b) нормы чекпойнта уже
+      финальный gamma (~1.9) — трансформ +1 НЕ применяем нигде (автор
+      применил его сам); (c) reorder V-head — идентичность (16==16
+      v/k-голов); (d) **установленный бинарь llama.cpp b10448 старее
+      рефакторинга fused-qkv в графе: его full-attention-путь безусловно
+      использует раздельные `wq/wk/wv` — fused `attn_qkv` оставляет `wq`
+      NULL → segfault в `ggml_mul_mat` (найдено по core dump:
+      `rsi=NULL`)** — поэтому full-attn слои пишутся раздельно
+      `attn_q/k/v`. Маппинг: `in_proj_qkv→attn_qkv`/`in_proj_z→attn_gate`
+      (linear), `A_log→ssm_a = -exp` (F32, без суффикса `.weight`),
+      `dt_bias→ssm_dt.bias` F32, `conv1d→ssm_conv1d [4,6144]` (байтовая
+      раскладка идентична), `in_proj_a/b→ssm_alpha/beta`, `norm→ssm_norm`
+      (без +1); KV: `qwen35.*` incl. `ssm.*`, `full_attention_interval=4`,
+      `attention.recurrent_layers` bool-массив, `rope.dimension_count=64`,
+      `rope.dimension_sections=[11,11,10,0]` (IMROPE, обязателен для
+      QWEN35); хвост vocab (248320 > tokenizer 248044) заполнен
+      `<unused_N>`. Вывод: 320 тензоров, 1.41 GiB, 14 с. **Живой тест
+      (CPU `-ngl 0`, порт 18093): грузится чисто, чат-компишн связный,
+      24.9 tok/s генерация / 122 tok/s промпт.** Заметка по отладке:
+      коммит исходников бинаря отсутствует в истории репо llama.cpp
+      (форк/rolling-сборка); контракт сопоставлен по `strings` + ревизии
+      `qwen35.cpp` из авг-2026 дерева.
 - [ ] E4b.3: hookup эмбеддера в пайплайн — гейт `semantic_repeat`
       cosine≥0.92 по эмбеддингам последнего хода (у loopguard уже есть
       чистая cosine-функция), серверный хелпер вокруг

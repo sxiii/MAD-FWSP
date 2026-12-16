@@ -712,9 +712,31 @@ FWSP spec.
       `pooling_type=LAST`. Converted Qwen3-Embedding-0.6B → 310 tensors,
       1.12 GiB, 2.3 s. **Live test: `llama-server --embedding` on CPU —
       health ok, 3×1024 vectors, cos(same)=1.0, cos(different)=0.31.**
-- [ ] E4b.2: Qwen3.5-0.8B draft (qwen3_5 SSM arch — conversion is the
-      bigger lift: ssm tensors, gated delta net contracts per
-      `conversion/qwen.py Qwen3_5TextModel`).
+- [x] E4b.2: Qwen3.5-0.8B draft — DONE (2026-12-16): mlx2gguf gained a
+      `qwen35` path (auto-detected via `text_config`). Key findings: (a)
+      HF `q_proj` with `attn_output_gate` is per-head interleaved
+      `[q_h|gate_h]` (transformers `chunk(2, dim=-1)` after view) —
+      byte-identical copy into `attn_q`; (b) checkpoint norms are already
+      final gamma (~1.9) — NO +1 transform anywhere (author applied it);
+      (c) V-head reorder is identity (16==16 v/k heads); (d) **the
+      installed llama.cpp b10448 binary predates the fused-qkv graph
+      refactor: its full-attention path uses separate `wq/wk/wv`
+      unconditionally — a fused `attn_qkv` leaves `wq` NULL → segfault in
+      `ggml_mul_mat` (found via core dump: `rsi=NULL`)** — so full-attn
+      layers are written as separate `attn_q/k/v`. Mapping:
+      `in_proj_qkv→attn_qkv`/`in_proj_z→attn_gate` (linear), `A_log→ssm_a
+      = -exp` (F32, no `.weight` suffix), `dt_bias→ssm_dt.bias` F32,
+      `conv1d→ssm_conv1d [4,6144]` (byte layout identical), `in_proj_a/b→
+      ssm_alpha/beta`, `norm→ssm_norm` (no +1); KV: `qwen35.*` incl.
+      `ssm.*`, `full_attention_interval=4`, `attention.recurrent_layers`
+      bool array, `rope.dimension_count=64`, `rope.dimension_sections=
+      [11,11,10,0]` (IMROPE, required by QWEN35); vocab tail (248320 >
+      tokenizer 248044) filled with `<unused_N>`. Output: 320 tensors,
+      1.41 GiB, 14 s. **Live test (CPU `-ngl 0`, port 18093): loads
+      clean, chat completion coherent, 24.9 tok/s gen / 122 tok/s
+      prompt.** Debug note: the binary's source commit is not in the
+      llama.cpp repo history (fork/rolling build); matched contract via
+      `strings` + the Aug-2026 tree revision of `qwen35.cpp`.
 - [ ] E4b.3: wire the embedder into the pipeline — `semantic_repeat`
       cosine≥0.92 gate over the last-turn embeddings (loopguard already
       has the pure cosine fn), server-side helper around
