@@ -211,6 +211,28 @@ FWSP spec.
 
 ### Stage 2 — Loading & inference in MAD-Engine (3–5 days)
 
+**Done (part 1, 2026-12-16) — engine reads AQ types:**
+- [x] Vendored MAD-Engine (`vendor/`, git-ignored, local branch
+      `mad-fwsp-aq`, original repo untouched); path dependencies switched
+- [x] `gguf` crate: GgmlType AQ2=100/AQ4=101/AQ8=102 + `AqMeta` — MFAQ
+      header parsed & validated at `Model::open` (bits, gs∈{32,64,128},
+      geometry vs dims, extents); AQ-aware `n_bytes`/`rows`/`tensor_end`
+- [x] `quant` crate: `deq_aq` + `dequantize_tensor` dispatcher (MFAQ
+      geometry); `dequantize_rows` tensor-aware
+- [x] **Parity**: vendored dequant == oqe-conv f64 oracle on the converted
+      file for (2,64),(4,64),(8,64),(8,128) — max rel err < 1e-5;
+      `aq_parity` binary; full file opens in the engine parser (911
+      tensors, 616 AQ)
+- [x] Converter spec-compliance bugs fixed: directory offsets are now
+      **relative to the data section** (was absolute — engine parser
+      rejected the file); tensor type derived from the actual config spec
+      (ssm_out/hc_*_up were mislabelled aq4 in the plan); split KV keys
+      overridden in extra KV; ple_value dims [2048,2048]; full file
+      regenerated + `--verify` 911/911 again
+- [ ] Remaining E2 work: engine-side call sites (`ty.row_bytes` in
+      gemm/moe/mixer/hc/shortlist → tensor-aware; hard-coded Q5_K/base-model
+      asserts in PLE/weights), n-gram AQ4 sidecar, smoke vs oracle
+
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
       rows in RAM, streaming of cold rows from SSD (reuse/adapt the

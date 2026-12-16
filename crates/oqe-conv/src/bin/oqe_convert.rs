@@ -295,16 +295,26 @@ struct GgTensor {
     data_off: u64,
 }
 
-fn parse_gguf(data: &[u8]) -> Result<Vec<GgTensor>> {
+fn parse_gguf(data: &[u8]) -> Result<(Vec<GgTensor>, u64)> {
     let mut c = Cur::new(data);
     anyhow::ensure!(c.take(4)? == b"GGUF", "не GGUF");
     let ver = c.u32()?;
     anyhow::ensure!(ver == 3, "ожидался GGUF v3, got {ver}");
     let n_tensors = c.u64()?;
     let n_kv = c.u64()?;
+    let mut alignment = 32u64;
     for _ in 0..n_kv {
-        c.string()?;
-        c.skip_value()?;
+        let k = c.string()?;
+        let t = c.u32()?;
+        if k == "general.alignment" {
+            alignment = match t {
+                4 => c.u32()? as u64,
+                10 | 12 => c.u64()?,
+                _ => 32,
+            };
+            continue;
+        }
+        c.p0(t)?;
     }
     let mut out = Vec::with_capacity(n_tensors as usize);
     for _ in 0..n_tensors {
@@ -318,12 +328,13 @@ fn parse_gguf(data: &[u8]) -> Result<Vec<GgTensor>> {
         let off = c.u64()?;
         out.push(GgTensor { name, dims, ty, data_off: off });
     }
-    Ok(out)
+    let data_start = (c.p as u64).next_multiple_of(alignment);
+    Ok((out, data_start))
 }
 
 fn verify(out_path: &Path, plan: &[PlanEntry], ctx: &Ctx) -> Result<()> {
     let raw = std::fs::read(out_path)?;
-    let tensors = parse_gguf(&raw)?;
+    let (tensors, data_start) = parse_gguf(&raw)?;
     let mut by_name: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for (i, t) in tensors.iter().enumerate() {
         by_name.insert(&t.name, i);
@@ -336,13 +347,13 @@ fn verify(out_path: &Path, plan: &[PlanEntry], ctx: &Ctx) -> Result<()> {
             fail += 1;
             continue;
         };
-        let off = tensors[i].data_off as usize;
+        let off = (data_start + tensors[i].data_off) as usize;
         // конец = начало следующего тензора (данные идут подряд)
         let end = if i + 1 < tensors.len() {
-            tensors[i + 1].data_off as usize
+            data_start + tensors[i + 1].data_off
         } else {
-            raw.len()
-        };
+            raw.len() as u64
+        } as usize;
         let got = &raw[off..end];
         let want = build_blob(ctx, e).with_context(|| format!("{}: build", e.target))?;
         // сверяем префикс want (got обрезан выравниванием/следующим)
@@ -427,10 +438,33 @@ fn main() -> Result<()> {
     for (n, e) in plan.iter().enumerate() {
         let data = build_blob(&ctx, e)
             .with_context(|| format!("{}: {}", e.target, e.sources[0]))?;
+        // тип каталога — из ФАКТИЧНОЙ спеки конфига (MFAQ внутри blob атонарный);
+        // строка кванта в плане — только подсказка/проверка
+        let ty = if matches!(e.quant, "aq2" | "aq4" | "aq8") {
+            let stem = e.sources[0].strip_suffix(".weight").unwrap_or(&e.sources[0]);
+            let sp = ctx.spec(stem)?;
+            let t = match sp.bits {
+                2 => oqe_conv::gguf_write::AQ2,
+                4 => oqe_conv::gguf_write::AQ4,
+                8 => oqe_conv::gguf_write::AQ8,
+                b => bail!("{}: unexpected bits {b}", e.target),
+            };
+            let want = match e.quant {
+                "aq2" => 2,
+                "aq4" => 4,
+                _ => 8,
+            };
+            if want != sp.bits as u32 {
+                println!("  NOTE {}: план говорит {}, конфиг — {} бит", e.target, e.quant, sp.bits);
+            }
+            t
+        } else {
+            aq_type_id(e.quant)?
+        };
         tensors.push(OutTensor {
             name: e.target.clone(),
             dims: e.dims.iter().map(|x| *x as u64).collect(),
-            ty: aq_type_id(e.quant)?,
+            ty,
             data,
         });
         if (n + 1) % 100 == 0 {
@@ -444,6 +478,10 @@ fn main() -> Result<()> {
         &[
             ("general.name".into(), "LittleFluffyOwl-58B (MAD-FWSP conversion)".into()),
             ("general.file_type".into(), "1".into()),
+            // переопределяем split-ключи эталона: наш файл — один шард
+            ("split.count".into(), "1".into()),
+            ("split.no".into(), "0".into()),
+            ("split.tensors.count".into(), tensors.len().to_string()),
         ],
         &tensors,
         32,

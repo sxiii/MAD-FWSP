@@ -203,6 +203,29 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 
 ### Этап 2 — Загрузка и инференс в MAD-Engine (3–5 дней)
 
+**Готово (часть 1, 2026-12-16) — движок читает AQ-типы:**
+- [x] Vendored MAD-Engine (`vendor/`, git-ignored, локальная ветка
+      `mad-fwsp-aq`, исходная репа не тронута); path-зависимости переведены
+- [x] Крейт `gguf`: GgmlType AQ2=100/AQ4=101/AQ8=102 + `AqMeta` — MFAQ-
+      заголовок парсится и валидируется при `Model::open` (bits,
+      gs∈{32,64,128}, геометрия vs dims, extents); AQ-aware
+      `n_bytes`/`rows`/`tensor_end`
+- [x] Крейт `quant`: `deq_aq` + диспетчер `dequantize_tensor` (MFAQ-
+      геометрия); `dequantize_rows` tensor-aware
+- [x] **Паритет**: деквант vendored quant == f64-оракул oqe-conv на
+      конвертированном файле для (2,64),(4,64),(8,64),(8,128) — max rel
+      err < 1e-5; бинарь `aq_parity`; полный файл открывается парсером
+      движка (911 тензоров, 616 AQ)
+- [x] Исправлены spec-баги конвертера: смещения directory теперь
+      **относительные от секции данных** (были абсолютные — парсер движка
+      отвергал файл); тип тензора выводится из фактической спеки конфига
+      (ssm_out/hc_*_up были ошибочно aq4 в плане); split-KV переопределены
+      в доп. KV; dims ple_value [2048,2048]; файл перегенерирован +
+      `--verify` 911/911 повторно
+- [ ] Осталось в E2: call-sites движка (`ty.row_bytes` в
+      gemm/moe/mixer/hc/shortlist → tensor-aware; хардкод Q5_K/assert'ы
+      базовой модели в PLE/weights), n-gram AQ4 sidecar, смоук против оракула
+
 **Делаем:**
 - [ ] Загрузчик sidecar `*.plegg`: mmap,resident-fraction, LRU-кэш горячих
       строк в RAM, стримингcold-строк с SSD (переиспользовать/адаптировать

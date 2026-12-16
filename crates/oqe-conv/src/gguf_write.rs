@@ -127,7 +127,8 @@ pub fn write_gguf(
     let header_fixed = 4 + 4 + 8 + 8;
     let data_start_raw = header_fixed + kv_buf.len() + extra.len() + dir_size;
     let pad = (alignment - (data_start_raw % alignment)) % alignment;
-    let mut offset = data_start_raw + pad;
+    let data_start = data_start_raw + pad;
+    let mut offset = data_start;
 
     let mut wf = File::create(out_path)?;
     wf.write_all(b"GGUF")?;
@@ -149,7 +150,8 @@ pub fn write_gguf(
             wf.write_all(&d.to_le_bytes())?;
         }
         wf.write_all(&t.ty.to_le_bytes())?;
-        wf.write_all(&(offset as u64).to_le_bytes())?;
+        // offset в GGUF — ОТ начала секции данных, не от начала файла
+        wf.write_all(&((offset - data_start) as u64).to_le_bytes())?;
         offsets.push(offset);
         offset += t.data.len();
     }

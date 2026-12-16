@@ -123,7 +123,7 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             ("ssm_conv1d.weight", "linear_attn.conv1d.weight", "f32", vec![4, 8192]),
             ("ssm_dt.bias", "linear_attn.dt_bias", "f32", vec![32]),
             ("ssm_norm.weight", "linear_attn.norm.weight", "f32", vec![128]),
-            ("ssm_out.weight", "linear_attn.out_proj.weight", "aq4", vec![4096, 2048]),
+            ("ssm_out.weight", "linear_attn.out_proj.weight", "aq8", vec![4096, 2048]),
         ] {
             out.push(PlanEntry {
                 target: format!("blk.{i}.{target}"),
@@ -206,7 +206,7 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             target: format!("blk.{i}.hc_{which}_up.weight"),
             sources: vec![hf_layer(i, &format!("{p}.input_mix_weight_up.weight"))],
             transform: Transform::Direct { transpose: true },
-            quant: "aq4",
+            quant: "aq8",
             dims: vec![256, 8192],
         });
         out.push(PlanEntry {
@@ -232,7 +232,7 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
     if i == 1 {
         for (target, suffix, dims, transpose) in [
             ("ple_key", "ple.key_proj.weight", vec![2048, 8192], true),
-            ("ple_value", "ple.value_proj.weight", vec![8192, 2048], true),
+            ("ple_value", "ple.value_proj.weight", vec![2048, 2048], true),
         ] {
             out.push(PlanEntry {
                 target: format!("blk.{i}.{target}.weight"),
@@ -447,7 +447,7 @@ pub fn plan_all() -> Vec<PlanEntry> {
     let glob = [
         ("token_embd.weight", "language_model.model.embed_tokens.weight", "aq4", vec![2048, 248320]),
         ("output.weight", "language_model.lm_head.weight", "aq4", vec![2048, 248320]),
-        ("output_hc_up.weight", "language_model.model.hyper_connection_mixer.input_mix_weight_up.weight", "aq4", vec![256, 8192]),
+        ("output_hc_up.weight", "language_model.model.hyper_connection_mixer.input_mix_weight_up.weight", "aq8", vec![256, 8192]),
         ("output_hc_down.weight", "language_model.model.hyper_connection_mixer.input_mix_weight_down.weight", "aq4", vec![8192, 256]),
         ("output_hc_norm.weight", "language_model.model.hyper_connection_mixer.hc_norm.weight", "f32", vec![8192]),
     ];

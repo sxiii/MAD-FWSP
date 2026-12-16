@@ -26,6 +26,8 @@ memmap2 = "0.9"
 # Парсер GGUF из MAD-Engine (companion-проект). Путь можно переопределить
 # через [patch] в корневом Cargo.toml при переносе репо.
 gguf = { path = "../../vendor/MAD-Engine/crates/gguf" }
+# Деквант из vendored MAD-Engine (паритет-тест E2)
+quant = { path = "../../vendor/MAD-Engine/crates/quant" }
 
 [dev-dependencies]
 proptest = "1"

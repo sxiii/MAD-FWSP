@@ -234,6 +234,7 @@ dependencies = [
  "gguf",
  "memmap2",
  "proptest",
+ "quant",
  "serde_json",
 ]
 
@@ -273,6 +274,13 @@ dependencies = [
  "rusty-fork",
  "tempfile",
  "unarray",
+]
+
+[[package]]
+name = "quant"
+version = "0.2.0"
+dependencies = [
+ "gguf",
 ]
 
 [[package]]
