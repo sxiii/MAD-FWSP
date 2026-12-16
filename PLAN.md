@@ -737,10 +737,22 @@ FWSP spec.
       prompt.** Debug note: the binary's source commit is not in the
       llama.cpp repo history (fork/rolling build); matched contract via
       `strings` + the Aug-2026 tree revision of `qwen35.cpp`.
-- [ ] E4b.3: wire the embedder into the pipeline — `semantic_repeat`
-      cosine≥0.92 gate over the last-turn embeddings (loopguard already
-      has the pure cosine fn), server-side helper around
-      `POST http://127.0.0.1:18093/v1/embeddings`.
+- [x] E4b.3: embedder wired — DONE (2026-12-16): new crate `semgate`
+      (lib+bin): raw-TCP HTTP client for `POST /v1/embeddings` (localhost,
+      zero net deps), `GateState` = JSON file with last `MAX_STORED=8`
+      embeddings (FIFO), gate = `loopguard::semantic_repeat` (cosine
+      ≥0.92 default). CLI: `semgate check TEXT --server URL --state FILE
+      [--threshold T] [--update]` — dry-run by default (state untouched
+      unless `--update`), JSON report `{semantic_repeat, cosine_best,
+      threshold, stored, dim}`, exit 0=clean / 2=semantic_repeat / 1=err
+      (pipeline-friendly). 5 unit tests pass. **Live test vs the embedder
+      server (CPU, :18093): identical text → cos 0.99998 → repeat,
+      exit=2; same-paragraph-with-appendix → 0.893 (below gate by spec —
+      the 0.92 gate catches near-verbatim repeats, partial looping stays
+      loopguard's job at token level); unrelated text → 0.11.**
+      Operational note: test servers must be killed by their real PID
+      (`M=... && server &` makes `$!` the subshell PID — the llama-server
+      child survives; use a plain line or kill the child explicitly).
 - [ ] Port the `aux_nudge_turn` logic: end of turn → select ≤16 rows,
       `loop_detected` (loopguard output), `Donor_Target`, `Max_Sequence`
       — Rust port from the Ada sources.

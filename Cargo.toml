@@ -7,6 +7,7 @@ members = [
     "crates/plegg",
     "crates/loopguard",
     "crates/mlx2gguf",
+    "crates/semgate",
     # E3+: "crates/plegg"
 ]
 exclude = ["vendor"]

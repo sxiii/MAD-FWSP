@@ -735,10 +735,24 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       коммит исходников бинаря отсутствует в истории репо llama.cpp
       (форк/rolling-сборка); контракт сопоставлен по `strings` + ревизии
       `qwen35.cpp` из авг-2026 дерева.
-- [ ] E4b.3: hookup эмбеддера в пайплайн — гейт `semantic_repeat`
-      cosine≥0.92 по эмбеддингам последнего хода (у loopguard уже есть
-      чистая cosine-функция), серверный хелпер вокруг
-      `POST http://127.0.0.1:18093/v1/embeddings`.
+- [x] E4b.3: hookup эмбеддера — ГОТОВО (2026-12-16): новый крейт `semgate`
+      (lib+bin): raw-TCP HTTP-клиент для `POST /v1/embeddings` (localhost,
+      ноль сетевых зависимостей), `GateState` = JSON-файл с последними
+      `MAX_STORED=8` эмбеддингами (FIFO), гейт =
+      `loopguard::semantic_repeat` (cosine ≥0.92 по умолчанию). CLI:
+      `semgate check ТЕКСТ --server URL --state ФАЙЛ [--threshold T]
+      [--update]` — dry-run по умолчанию (состояние не мутируется без
+      `--update`), JSON-отчёт `{semantic_repeat, cosine_best, threshold,
+      stored, dim}`, exit 0=чисто / 2=semantic_repeat / 1=ошибка
+      (удобно для пайплайнов). 5 юнит-тестов проходят. **Живой тест
+      против сервера эмбеддера (CPU, :18093): идентичный текст →
+      cos 0.99998 → repeat, exit=2; тот же абзац с хвостом → 0.893 (ниже
+      гейта по спеке — 0.92 ловит near-verbatim-повторы, частичное
+      зацикливание остаётся за token-level loopguard); невязкий текст →
+      0.11.** Эксплуатационная заметка: тест-серверы убивать по реальному
+      PID (`M=... && server &` делает `$!` PIDом субшелла — ребёнок
+      llama-server выживает; писать отдельной строкой или убивать ребёнка
+      явно).
 - [ ] Перенести логику `aux_nudge_turn`: конец хода → выборка ≤16 строк,
       `loop_detected` (выход loopguard), `Donor_Target`, `Max_Sequence`
       — Rust-порт по Ada-исходникам.
