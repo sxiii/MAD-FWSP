@@ -548,8 +548,19 @@ FWSP spec.
       Known perf item: MTP drafts all rejected (`tok=4294967295 n=0`) — the
       GGUF's MTP block is the 2026-12-04 original; the engine header says the
       2026-12-07 update improves draft acceptance. Follow-up after parity.
-- [ ] Remaining E2 work: non-sync (representative mode), oracle parity
-      (64 tokens, L2 < 0.5%), diagnostic-scaffolding reduction
+- [x] **Oracle parity PASSED** (parity1, 2026-12-16, E2E_N=64, GPU vs the
+      engine's CPU reference oracle — Act::F32, F16 KV; the reference crate
+      replaces the planned candle oracle: same acceptance, battle-tested on
+      production Qwen4). All three prompts (reason 407 tok, copy 1307 tok,
+      code 28 tok): **argmax equal 64/64, wrong 0, near-ties 0**; worst KL
+      6.0e-5 / 3.8e-5 / 5.2e-9; logits rel-L2 median 1.9e-3 / 2.1e-3 / 2.5e-5
+      (≤ 0.21% « the 0.5% bar), worst isolated positions 5.3e-2 / 1.9e-2 /
+      1.9e-4 (single positions where the oracle logit norm is small — the KL
+      figures show the distributions agree). Generated text coherent in all
+      three. `test greedy_vs_reference ... ok`.
+- [ ] Remaining E2 work: non-sync (representative mode),
+      diagnostic-scaffolding reduction, MTP draft-acceptance follow-up
+      (GGUF MTP block is the 2026-12-04 original)
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
