@@ -526,9 +526,17 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       (`[8192,1,4]` ≡ `[4,8192]` при k внутренним), `hc_*_down_inject =
       [down; inject]` (тронк + MTP), indexer `[:512]→q, [512:]→k`, `eh_proj`
       почлонный `[emb|hidden]` concat, `attn_q` per-head q|gate passthrough.
-- [ ] Осталось в E2: GPU-smoke на ktrace23 (ожидает связный output теперь),
-      затем режим без sync (реперезентативный), проверка связного output
-      на 5 промптах + parity с candle-оракулом (64 токена, L2 < 0.5%)
+- [x] **ktrace23: связный output подтверждён** (2026-12-16, после патча
+      причины #3): «Say hello in exactly one word.» → reasoning_content
+      «The user wants a greeting in exactly one word. So I should respond
+      with a…» — связный английский при temperature 0. `MAD_VERIFY: 911
+      tensors, mismatches 0`, residual чист через все 40 слоёв, все окна
+      чистые, ноль GPU-fault. Разброс скорости между прогонами (25 vs 90
+      tok/s) — contention GPU с продовым Qwen4-сервером на том же XTX
+      (VRAM 90%), не регрессия конверсии: host-время на раунд ~2.4 мс в
+      обоих прогонах.
+- [ ] Осталось в E2: проверка связного output на 5 промптах, режим без sync
+      (реперезентативный), parity с candle-оракулом (64 токена, L2 < 0.5%)
 
 **Делаем:**
 - [ ] Загрузчик sidecar `*.plegg`: mmap,resident-fraction, LRU-кэш горячих

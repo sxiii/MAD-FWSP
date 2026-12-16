@@ -530,9 +530,16 @@ FWSP spec.
       k innermost), `hc_*_down_inject = [down; inject]` (trunk + MTP),
       indexer `[:512]→q, [512:]→k`, `eh_proj` per-row `[emb|hidden]` column
       concat, `attn_q` per-head q|gate passthrough.
-- [ ] Remaining E2 work: GPU smoke on ktrace23 (expect coherent output now),
-      then non-sync (representative mode), coherent-output check on 5 prompts +
-      candle-oracle parity (64 tokens, L2 < 0.5%)
+- [x] **ktrace23: coherent output confirmed** (2026-12-16, after root-cause
+      #3 patch): "Say hello in exactly one word." → reasoning_content
+      «The user wants a greeting in exactly one word. So I should respond
+      with a…» — coherent English at temperature 0. `MAD_VERIFY: 911 tensors,
+      mismatches 0`, residual clean through all 40 layers, all windows clean,
+      zero GPU faults. Run-to-run speed (25 vs 90 tok/s) is GPU contention
+      with the production Qwen4 server sharing the XTX (VRAM 90%), not a
+      conversion regression — host time per round ~2.4 ms either way.
+- [ ] Remaining E2 work: coherent-output check on 5 prompts, non-sync
+      (representative mode), candle-oracle parity (64 tokens, L2 < 0.5%)
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
