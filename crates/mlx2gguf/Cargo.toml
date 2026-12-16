@@ -1,0 +1,9 @@
+[package]
+name = "mlx2gguf"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+oqe-conv = { path = "../oqe-conv" }

@@ -6,6 +6,7 @@ members = [
     "crates/fwsp-core",
     "crates/plegg",
     "crates/loopguard",
+    "crates/mlx2gguf",
     # E3+: "crates/plegg"
 ]
 exclude = ["vendor"]
