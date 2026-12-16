@@ -308,9 +308,23 @@ FWSP spec.
       traced; `MAD_KTRACE` dumps each draft's raw sampler output). The
       `MAD_KTRACE` fault report also prints once per process now instead
       of after every dispatch.
-- [ ] Remaining E2 work: GPU serve smoke with the guard build (fault must
-      not recur; coherent output expected after the AQ emb fix), then
-      smoke vs oracle
+- [x] **Guard build verified + empty-pick chain fixed** (ktrace6, 2026-12-16):
+      no GPU fault recurred — the `mtp_in` bound guard held for the whole
+      run. But the MTP drafts came back *empty* (`n=0`, token `0xFFFFFFFF`,
+      all head logits NaN) and the chain leaked that token onward:
+      `round_window` fed it to the window embedder (an OOB embedding read
+      that landed in a mapped neighbour — garbage, no fault), and the
+      target's own empty pick was committed to the token stream → panic in
+      `api.rs` on `hidden[0xFFFFFFFF]`. Fixed at every layer (vendor
+      1f22a3f): empty picks are not drafts; out-of-vocab target tokens
+      fail with a clean engine error; `embed`/`embed_aq` kernels take a
+      rows bound; `visible()` is bounds-checked. Open: *why* the MTP head
+      logits are all NaN (this run was `MAD_SYNC=1`, whose record-time
+      execution reads step-buffer words before the host writes them —
+      stale-input artifact suspected; next run is non-sync, where the
+      `mtp draft` dumps show the true sampler outputs).
+- [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
+      then coherent-output check + smoke vs oracle
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
