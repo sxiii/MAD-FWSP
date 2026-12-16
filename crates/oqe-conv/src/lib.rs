@@ -18,6 +18,8 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
+pub mod mapping;
+
 pub type StHeader = BTreeMap<String, StEntry>;
 
 /// Запись тензора в заголовке safetensors.

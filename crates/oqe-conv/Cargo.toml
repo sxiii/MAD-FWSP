@@ -12,6 +12,10 @@ name = "oqe-check"
 path = "src/bin/oqe_check.rs"
 
 [[bin]]
+name = "oqe-convert-plan"
+path = "src/bin/oqe_convert_plan.rs"
+
+[[bin]]
 name = "gguf-dump"
 path = "src/bin/gguf_dump.rs"
 

@@ -103,16 +103,23 @@
 | `language_model.model.hyper_connection_mixer.*` | `output_hc_{up,down,norm}` |
 | `vision_tower.*` (bf16, 0.89 GB) | `mmproj-BF16.gguf` (отдельный файл) — v2, не v1 |
 
-## Открытые вопросы (для E2, по коду MAD-Engine)
+## Открытые вопросы — ЗАКРЫТЫ 2026-12-16 по коду MAD-Engine
 
-1. ⚠️ Точный fusion `attn_qkv_gate` (12288): какие именно 4 проекции и в каком
-   порядке → читать `MAD-Engine/crates/engine/src/gdn.rs` + `attn.rs`.
-2. ⚠️ De-fusion `index_qk_proj`: порядок строк q/k.
-3. ⚠️ MTP: `eh_proj` fusion + `enorm/hnorm` источники → `model/src/draft.rs`.
-4. ⚠️ Направление транспоза для 3D experts-тензоров (какая ось experts).
-5. AQ2/AQ4/AQ8: новый GgmlType в MAD `crates/gguf/src/types.rs` + dequant в
-   `crates/quant` + repack под Vulkan-кернелы (или dequant-to-f16-tiles на
-   загрузке, как в DIF-Engine — проще, скорость ниже; решение в E2).
+1. ✅ `attn_qkv_gate` (engine/gdn.rs:3): `qkvz = q 2048 | k 2048 | v 4096 | z 4096`
+   → fusion `concat(in_proj_qkv [8192], in_proj_z [4096])` по строкам.
+   `ssm_beta_alpha` (64) = `concat(in_proj_a [32], in_proj_b [32])`.
+2. ✅ `index_qk_proj` [640, …]: q = строки 0..512 (`indexer.q_proj` [2048,512]),
+   k = строки 512..640 (`indexer.k_proj` [2048,128]) — по attn.rs:200-239.
+3. ✅ MTP: `nextn.enorm` ← `mtp.pre_fc_norm_embedding` (+`pre_fc_norm_hidden`);
+   `eh_proj` [4096, 2048] = fusion `fc_embedding` + `fc_hidden` по выходу
+   (4096 = 2×2048, порядок emb|hidden — верифицировать численно при загрузке);
+   `nextn.hc_head_norm` ← `mtp.hyper_connection_mixer.hc_norm`;
+   `nextn.hnorm` ← предположительно trunk `hyper_connection_mixer.hc_norm`
+   (⚠️ единственная догадка — численная верификация при загрузке).
+4. ✅ Experts: GGUF dims = `[k, n, e]` (dims[0]=k внутреннее) ↔ LFO
+   `[e, n, k_words]` — ре порядок осей + распаковка k.
+5. AQ2/AQ4/AQ8: новый GgmlType + dequant в `crates/quant`; repack-стратегия
+   (прямые Vulkan-кернелы vs dequant-to-f16-tiles при загрузке) — решение E2.
 
 ## Итоговая сводка покрытия
 
