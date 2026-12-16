@@ -5,7 +5,7 @@
 set -u
 ENGINE_DIR="$HOME/ai-models/MAD-FWSP/vendor/MAD-Engine"
 LOG_DIR="$HOME/ai-models/MAD-FWSP/logs"
-LOG="$LOG_DIR/ktrace24.log"
+LOG="$LOG_DIR/lfo-test25.log"
 mkdir -p "$LOG_DIR"
 
 # MAD_SYNC=1 (per-dispatch serialized submission) is the fault-attribution mode; it changes
@@ -14,8 +14,20 @@ SYNC_ARG="${1:-}"
 SYNC_ENV=""
 if [ "$SYNC_ARG" = "sync" ]; then SYNC_ENV="MAD_SYNC=1"; fi
 
+# Verbose kernel trace is OFF by default (it drowns the answers); opt-in: `KTRACE=1 ./run-lfo-test.sh`
+KTRACE_ENV=""
+if [ "${KTRACE:-0}" = "1" ]; then KTRACE_ENV="MAD_KTRACE=1"; fi
+
+# Stop a stale TEST server on port 18091 only. NEVER touch port 18090 (production Qwen4).
+OLD_PID=$(ss -ltnp 2>/dev/null | grep ':18091 ' | grep -oP 'pid=\K[0-9]+' | head -1)
+if [ -n "$OLD_PID" ]; then
+  echo "killing stale test server on :18091 (pid $OLD_PID); production :18090 is NOT touched"
+  kill "$OLD_PID" 2>/dev/null
+  sleep 2
+fi
+
 cd "$ENGINE_DIR"
-HC_PLAIN=1 MAD_KTRACE=1 MAD_VERIFY=1 $SYNC_ENV ./target/release/amd-engine-server \
+HC_PLAIN=1 MAD_VERIFY=1 $KTRACE_ENV $SYNC_ENV ./target/release/amd-engine-server \
   --model "$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf" \
   --host 0.0.0.0 --port 18091 --ctx 16384 2>&1 | tee "$LOG" &
 SERVER_PID=$!
