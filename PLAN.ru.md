@@ -193,7 +193,13 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       **160 003 584/160 003 584 строк побайтово** против GGUF; артефакт
       `~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg` (12.8 GB, GGUF pristine)
 - [ ] AuxModel (0.6B embedder, 0.8B draft) → те же форматы, что ест MAD-Engine.
-- [ ] Конвертер детерминирован: manifest с SHA-256 (добавить в E5-полировку).
+- [x] Конвертер детерминирован: манифест с SHA-256 (2026-12-16): бин
+      `lfo-manifest` (крейт `lfo-tools`) — потоковый sha256 (чанки 8 MiB),
+      записи отсортированы, без временных меток, `$HOME`→`~`; повторный
+      прогон побайтово идентичен (проверено). Вывод:
+      `docs/ARTIFACT_MANIFEST.json` + `.md` — 4 артефакта (LFO-58B-MAD.gguf
+      26.4 GB, .plegg 12.8 GB, Qwen3-Embedding-0.6B 1.2 GB, Qwen3.5-0.8B
+      1.5 GB), ~42 GB за 68 s
 
 **Тест:**
 - [x] Round-trip byte-exact: конвертер не квантует заново — composite-блок
@@ -841,6 +847,9 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       reload-события, kill-switch).
 - [ ] Эндпоинты админки: `GET /fwsp/status`, `POST /fwsp/revert`,
       `GET /fwsp/journal/tail`.
+- [x] Манифест артефактов: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
+      (+`.md`), детерминирован (повторный прогон побайтово идентичен —
+      проверено).
 - [ ] Документация: `README.md`, `docs/FWSP.md` (пользовательская спека),
       `docs/ARCHITECTURE.md`.
 - [ ] License/attribution: Apache-2.0 наследуется от HF-репо — проверить

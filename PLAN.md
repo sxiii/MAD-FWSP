@@ -200,7 +200,13 @@ FWSP spec.
       **160 003 584/160 003 584 rows byte-equal** vs the GGUF; artifact at
       `~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg` (12.8 GB, GGUF pristine)
 - [ ] AuxModel (0.6B embedder, 0.8B draft) → the same formats MAD-Engine eats.
-- [ ] Deterministic converter: manifest with SHA-256 (added to E5 polish).
+- [x] Deterministic converter: manifest with SHA-256 (2026-12-16): bin
+      `lfo-manifest` (crate `lfo-tools`) — streaming sha256 (8 MiB chunks),
+      sorted entries, no timestamps, `$HOME`→`~` normalization; verified
+      byte-identical on re-run. Output: `docs/ARTIFACT_MANIFEST.json` +
+      `.md` — 4 artifacts (LFO-58B-MAD.gguf 26.4 GB, .plegg 12.8 GB,
+      Qwen3-Embedding-0.6B 1.2 GB, Qwen3.5-0.8B 1.5 GB), ~42 GB hashed in
+      68 s
 
 **Test:**
 - [x] Byte-exact round-trip: the converter does not re-quantize — the
@@ -837,6 +843,8 @@ FWSP spec.
       reload events, kill-switch).
 - [ ] Admin endpoints: `GET /fwsp/status`, `POST /fwsp/revert`,
       `GET /fwsp/journal/tail`.
+- [x] Artifact manifest: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
+      (+`.md`), deterministic (verified byte-identical re-run).
 - [ ] Documentation: `README.md` (+ `.ru`), `docs/FWSP.md` (user spec),
       `docs/ARCHITECTURE.md`.
 - [ ] License/attribution: Apache-2.0 inherited from the HF repo — check

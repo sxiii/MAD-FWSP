@@ -7,6 +7,11 @@ version.workspace = true
 name = "lfo-inspect"
 path = "src/inspect.rs"
 
+[[bin]]
+name = "lfo-manifest"
+path = "src/manifest.rs"
+
 [dependencies]
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+sha2 = "0.11.3"
