@@ -336,6 +336,15 @@ FWSP spec.
       (tag = layer×2 + side, head = 80), the first residual checkpoint that
       holds a NaN — one more run names the exact layer and kernel family
       (vendor 02f0fb1).
+- [x] **First NaN localized: layer 0, side 1** (ktrace9, 2026-12-16):
+      the residual after layer 0's hc_attn block is clean; the poison shows
+      up right after the GDN→hc_ffn combine of the *first* layer — before
+      PLE (il 1) even runs. Suspects narrow to (a) the GDN output/state of
+      layer 0 and (b) the hc_ffn mixer. The checks now also scan the
+      normalized mixer input (`mixed`), the mixer output (`out`) and the
+      incoming GDN recurrent state S per layer, and track the quiet prefill
+      windows too — one more run separates "GDN state poisoned during
+      prefill" from "hc_ffn kernel produces NaN" (vendor 41988e0).
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 
