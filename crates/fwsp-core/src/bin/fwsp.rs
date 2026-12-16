@@ -51,12 +51,20 @@ fn def_mode() -> String {
 #[derive(Deserialize)]
 struct PlanTarget {
     path: String,
+    // для aux-планов смещения не нужны — вычисляются из safetensors-заголовка
+    #[serde(default)]
     weight_offset: u64,
+    #[serde(default)]
     weight_stride: u64,
+    #[serde(default)]
     scales_offset: u64,
+    #[serde(default)]
     scales_stride: u64,
+    #[serde(default)]
     biases_offset: u64,
+    #[serde(default)]
     biases_stride: u64,
+    #[serde(default)]
     row_count: u64,
 }
 
@@ -165,6 +173,77 @@ fn main() -> Result<()> {
                 rep.outcomes.len(),
                 jarg
             );
+        }
+        // AuxModel-адаптер (E4a): safetensors embed-таблицы, plan.target.path
+        // — путь к model.safetensors; смещения вычисляются из заголовка
+        "aux" | "aux-apply" => {
+            let plan: Plan = serde_json::from_str(&std::fs::read_to_string(&arg)?)?;
+            let (t, prefix) =
+                fwsp_core::aux::aux_target(std::path::Path::new(&plan.target.path), None)?;
+            eprintln!(
+                "aux: {prefix}.weight U32 [{} x 128], 512 B/строка, gs=64",
+                t.row_count
+            );
+            let j = Journal::open(&jarg)?;
+            let ops = plan
+                .ops
+                .iter()
+                .map(|o| Op {
+                    row: o.row,
+                    donor_row: o.donor_row,
+                    blend: o.blend,
+                    mode: match o.mode.as_str() {
+                        "blend" => Mode::Blend,
+                        "repel" => Mode::Repel,
+                        "values" => Mode::Values,
+                        "fit" => Mode::Fit,
+                        m => {
+                            eprintln!("aux: неизвестный режим: {m}");
+                            std::process::exit(2);
+                        }
+                    },
+                    values: o.values.clone(),
+                })
+                .collect::<Vec<_>>();
+            let auto = cmd == "aux-apply";
+            let rep = apply::run_turn(
+                &t,
+                &j,
+                &ops,
+                &plan.turn_id,
+                auto,
+                &fwsp_core::nudge::lfo_spec(),
+            )?;
+            for out in &rep.outcomes {
+                println!("{out:?}");
+            }
+            let applied = rep
+                .outcomes
+                .iter()
+                .filter(|o| matches!(o, apply::Outcome::Applied(_)))
+                .count();
+            println!(
+                "aux {}: applied={applied} ({} ops, {}={})",
+                plan.turn_id,
+                rep.outcomes.len(),
+                if auto { "apply" } else { "dry-run" },
+                jarg
+            );
+        }
+        // read-only проба чекпоинта: fwsp aux-probe <model.safetensors> [--prefix P] [--sample N]
+        "aux-probe" => {
+            let sample: usize = arg_opt(&args, "--sample")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(64);
+            let prefix = arg_opt(&args, "--prefix");
+            let rep = fwsp_core::aux::probe(std::path::Path::new(&arg), prefix.as_deref(), sample)?;
+            println!(
+                "{}: prefix={} rows={} precheck {}/{} ok",
+                arg, rep.prefix, rep.row_count, rep.ok, rep.checked
+            );
+            for (row, why) in &rep.skips {
+                println!("  skip row {row}: {why}");
+            }
         }
         "dry-run" | "apply" => {
             let plan: Plan = serde_json::from_str(&std::fs::read_to_string(&arg)?)?;
