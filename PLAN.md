@@ -1,0 +1,304 @@
+# MAD-FWSP — план проекта
+
+> Портирование модели **LittleFluffyOwl-58B** (albertstarfield/LittleFluffyOwl-58B, HF)
+> на **MAD-Engine** для **AMD Radeon RX 7900 XTX (gfx1100) / Garuda Linux**,
+> с сохранением ключевой фичи — **FWSP** (Forward Weight-Space Programming,
+> в репо называется *bounded packed-weight nudging / atomic tuning*).
+
+Дата начала: 2026-12-16. Статус: планирование.
+
+---
+
+## 0. Контекст и motivations
+
+### 0.1 Что такое LittleFluffyOwl-58B
+
+- База: `Qwen/Qwen4-35B-A3B` (архитектура `qwen4_moe`), квантизация **oQe**
+  (~3.84 бит/вес эффективных, imatrix-взвешенная mixed-precision), формат весов —
+  **MLX affine-quant safetensors**: `weight` (U32-коды), `scales`/`biases` (BF16),
+  `group_size=64`, `value = scale * code + bias`.
+- Итого ~58B логических параметров: ~35B трансформер + **~21B PLE/n-gram
+  embedding-таблиц** + бандленные AuxModel-чекпоинты
+  (`Qwen3-Embedding-0.6B-4bit-DWQ` route-2 embedder, `Qwen3.5-0.8B` specprefill draft).
+- Чекпоинт на диске: ~27.3 GB. Рантайм-профиль oMLX: резидентна только малая
+  часть MoC-кластеров, остальное стримится с SSD; 12–16 GB unified memory
+  (48 GB комфортно).
+- Официально только MLX/Metal (oMLX v0.8.5+). vLLM/llama.cpp/GGUF не поддерживаются.
+  Репозиторий помечен **Under construction** — спеки могут уехать, работаем по
+  зафиксированному коммиту.
+
+### 0.2 Что такое FWSP (зачем всё это)
+
+Сессийно-адаптивная «полудинамическая» модель: по итогам диалога bounded,
+реверсивные правки упакованных строк эмбеддингов на диске (journal-first):
+
+- Нуджатся **строки эмбеддингов AuxModel** (не веса трансформера):
+  строка = 512 B упакованных 4-бит кодов (U32 × 128) + BF16
+  `scales`/`biases` `[vocab, 16]`, которые **никогда не переписываются**.
+- Формула: `q' = clamp(round_even((value - bias) / scale), 0, 15)`;
+  blend ≈ 0.02; ≤ `Max_Selected=16` строк за ход; `Blend_Row` / `Repel_Row`
+  по синтаксическому `loop_detected`; `Donor_Target`.
+- Byte-exact требования: `Encode(Decode(W)) = W`; round-ties-to-even;
+  skip при non-finite scale/bias, `scale=0`, отказе round-trip;
+  negative scales легальны; saturation clamp; little-endian.
+- Apply-модель: `dry-run` / `apply` (`NGRAM_AUTO_APPLY=1/0` kill-switch),
+  после записи требуется `reload`; canary / rollback / monitoring /
+  contradiction-check; отдельный явный режим `Run_Turn_Fit`
+  (`Requantize_Row_With_Fit`: re-fit `bias=min`, `scale=(max-min)/15` на группу).
+- Scope (по автору, намеренно): **не** fine-tuning, не «обучение на истине»;
+  bounded bias на повторяющееся поведение;永 никогда не будет кластер-
+  learning/тренировки.
+
+### 0.3 Почему MAD-Engine
+
+- MAD-Engine (`~/ai-models/MAD-Engine`) уже исполняет архитектуру `qwen4_moe`
+  (Qwen4-35B-A3B GGUF) на этой же карте: 270–475 tok/s, MTP speculative
+  decoding, LoRA, контекст до 1M, Vulkan compute (ash + coop-matrix, GLSL→SPIR-V).
+- FWSP — это **дисково-байтовая магия + bookkeeping**, ни одного GPU-кернела.
+  Портируется в Rust нативно по формальной спеке ATOMICTUNING.md; Ada/SPARK-ядро
+  из HF-репо не трогаем (нет gprbuild/Conan/SPARK-долга).
+- Соседняя механика (expert/MoE offload, SSD-стриминг) в движке уже есть или
+  пишется по известному образцу.
+
+### 0.4 Целевое железо
+
+| Компонент | Значение |
+|---|---|
+| GPU | Radeon RX 7900 XTX, 24 GB VRAM, gfx1100, Mesa radv |
+| RAM | 64 GB |
+| ОС | Garuda Linux (Arch), Rust toolchain уже стоит |
+| Диск | SSD под чекпоинт (~30 GB модель + ~30 GB рабочая копия) |
+
+---
+
+## 1. Цели / Не-цели
+
+### Цели
+
+1. Работающий infer LittleFluffyOwl-58B (text + image input, если реально
+  реализован в снапшоте) на MAD-Engine / 7900 XTX.
+2. **Полноценная FWSP**: nudge-записи строк эмбеддингов с journal, reload,
+  dry-run/apply, rollback, kill-switch — поведение 1:1 по спеке.
+3. MTP speculative decoding с бандленным 0.8B draft.
+4. OpenAI-совместимый сервер (`/v1/chat/completions`, `/v1/models`) + HUD/TUI,
+  как в MAD-Engine.
+5. Паритет качества/скорости с ожиданиями: не хуже базовой Qwen4-35B-A3B
+  того же кванта на том же железе.
+
+### Не-цели (явно)
+
+- Поддержка oMLX / MLX / Metal.
+- Fine-tuning, градиенты, «обучение на фактах» — никогда (совпадает со scope автора).
+- Полная поддержка vision-части, если она в снапшоте полурабочая (staged: сначала text).
+- Поддержка других GPU/ОС.
+
+---
+
+## 2. Этапы
+
+### Этап 0 — Разведка и верификация снапшота (0.5–1 день)
+
+**Делаем:**
+- [ ] Зафиксировать коммит HF-репо (`e65c478` из README-security как стартовая точка),
+      скачать `git clone` снапшота в `refs/littlefluffyowl-58B/` (weights — отдельно).
+- [ ] Скачать чекпоинты: основной (~27 GB), `AuxModel/` (0.6B + 0.8B).
+- [ ] Инвентаризация safetensors: имена тензоров, dtype, shapes, квант-метаданные
+      (`bits`, `group_size`, `scales`/`biases`), `oq_imatrix_report.json`,
+      `config.json` (`moe_*`, `mtp`, `ple` параметры), `aux-config.json`.
+- [ ] **Сверить реальный layout с ATOMICTUNING.md** (512 B строка, U32 × 128,
+      BF16 × 16 scales/biases, group_size=64, little-endian). Расхождения —
+      в `docs/DISCREPANCIES.md`, это блокирующий артефакт этапа.
+- [ ] Прочитать `LittleFluffyOwl_Engine/src/littlefluffyowl_ngram_rw.{adb,ads}`,
+      `littlefluffyowl_aux_nudge*`, `littlefluffyowl_cluster_nudge*`,
+      `littlefluffyowl_knowledge_nudge*` — extract точной семантики (что где
+      читается/пишется, когда reload, что такое journal).
+- [ ] Решить: vision-часть в снапшоте рабочая? Если сырая — зафиксировать «text-only v1».
+
+**Тест:** скрипт `tools/inspect_st.py` печатает manifest тензоров; ручной
+spot-check 3 строк эмбеддинга: decode → scale/bias → re-encode → byte-exact.
+
+**Выход этапа:** `docs/CHECKPOINT_MANIFEST.md` + решение go/no-go по FWSP-спеке.
+
+### Этап 1 — Конвертер весов (2–4 дня)
+
+**Делаем:**
+- [ ] `tools/convert_oqe/` — Python: mlx affine-quant safetensors → f16:
+      `w = scale * code + bias` по группам 64; валидация non-finite.
+- [ ] Трансформерная часть → GGUF (Q4_K_M и IQ4_XS, два варианта для сравнения):
+      либо через `llama-quantize` из f16, либо напрямую в нативный формат
+      MAD-Engine (решить по итогам спайка: что меньше боли с mmap/offload).
+- [ ] **PLE/n-gram таблицы (~21B) — sidecar-формат** `*.plegg` (черновик):
+      header (magic, version, tensor manifest, hash) + mmap-регионы строк.
+      Формат спроектировать сразу **FWSP-friendly**: строки фиксированы (512 B
+      + scales/biases отдельно), чтобы nudge = pwrite одной строки.
+- [ ] AuxModel (0.6B embedder, 0.8B draft) → те же форматы, что ест MAD-Engine.
+- [ ] Конвертер детерминирован: один вход → бит-в-бит один выход, manifest с SHA-256.
+
+**Тест:**
+- [ ] Round-trip: деquanт → реkvant в исходный формат → побайтовое сравнение
+      с оригиналом там, где возможно (для oQ не всегда — measuring KL/ MSE
+      против оригинального деquanта: порог MSE < X, top-logit parity).
+- [ ] Спайк: прогнать декод 64 токенов через MAD-Engine с конвертированными
+      весами и сверить greedy-логиты с HF transformers (fp) на 5 контрольных
+      промптах (по образцу `ref-dream.py` из DIF-Engine): L2-norms < 0.5%.
+
+**Выход:** конвертированный чекпоинт + `docs/CONVERSION.md` + метрики паритета.
+
+### Этап 2 — Загрузка и инференс в MAD-Engine (3–5 дней)
+
+**Делаем:**
+- [ ] Загрузчик sidecar `*.plegg`: mmap,resident-fraction, LRU-кэш горячих
+      строк в RAM, стримингcold-строк с SSD (переиспользовать/адаптировать
+      plumbing expert-offload).
+- [ ] Подключение PLE-таблиц к forward: n-gram lookup + route-2 embedder path
+      (по итогам чтения `README-memory.md` / кода движка — точкой интеграции
+      являются места, где oMLX подмешивает n-gram/PLE bias; зафиксировать в
+      `docs/PLE_INTEGRATION.md`).
+- [ ] MTP speculative decoding: прикрутить бандленный 0.8B draft (механика в
+      MAD-Engine уже есть — связать draft из чекпоинта LFO, а не свой).
+- [ ] Бюджет VRAM: пресет для 24 GB (трансформер resident + резидентная доля
+      PLE + KV; TurboQuant 2-bit KV из oMLX-конфига как опция v2, не v1).
+
+**Тест:**
+- [ ] Smoke: `/v1/chat/completions` отвечает, coherent output на 5 промптах.
+- [ ] Bench: tok/s decode/prefill против базовой Qwen4-35B-A3B на MAD-Engine
+      (протокол B7 из MAD-Engine `bench/PROTOCOL.md`, 5 seeds). Ожидание:
+      decode не заметно медленнее базы (PLE-стриминг overlap'ен с compute).
+- [ ] Стресс: длинный контекст (128k), 100 запросов подряд, нет leak/OOM.
+
+**Выход:** «frozen owl» работает — трансформер + PLE без dynamic-записей.
+
+### Этап 3 — Ядро FWSP (4–7 дней) ★ главная фича
+
+**Делаем (всё в Rust, спека из ATOMICTUNING.md):**
+- [ ] Crate `fwsp-core`:
+      - `requantize_row()`: `q' = clamp(round_even((v - b) / s), 0, 15)`,
+        round-ties-to-even, negative scales, saturation, skip-условия
+        (non-finite, `scale=0`, round-trip fail);
+      - `Encode(Decode(W)) = W` verifier — жёсткая пред-проверка каждой записи;
+      - blend/repel: `Blend_Row(target, donor, blend=0.02)`;
+- [ ] **Journal** (append-only, SQLite или простой log + manifest): каждая
+      запись = (row_id, before-hash, after-hash, reason, turn_id, timestamp);
+      crash-safe: journal-first, запись строки только после fsync journal;
+- [ ] `apply` / `dry-run` / kill-switch `FWSP_AUTO_APPLY=0`;
+- [ ] **Reload** с инвалиацией LRU-кэша PLE-строк (атомарный swap region);
+- [ ] `revert` / rollback по turn_id и по диапазону; canary-проверка:
+      после N записей — контрольный промпт-канарейка, сравнение с baseline;
+- [ ] Лимиты: `Max_Selected=16` строк/ход, dry-run по умолчанию;
+- [ ] Отдельный режим `Run_Turn_Fit` (re-fit на группу 64: `bias=min`,
+      `scale=(max-min)/15`) — как явный opt-in, не в автопуть.
+
+**Тест (тут максимально строго):**
+- [ ] **Property-based tests** (proptest): случайные строки × случайные
+      scale/bias (включая negative, zero-guard, boundary codes 0/15) →
+      инварианты: round-trip byte-exact, clamp корректен, ties-to-even,
+      monotonicity по blend.
+- [ ] **Golden-файлы**: зафиксированные (input row, nudge params) → expected
+      output bytes; регрессия при любом рефакторинге.
+- [ ] **Паритет с эталоном**: скачать/собрать oMLX-пайплайн нельзя (Metal),
+      поэтому эталон — Python-референс `ref_fwsp.py`, написанный **независимо**
+      по спеке ATOMICTUNING.md, сверка Rust vs Python на 10k случайных кейсов.
+- [ ] **Crash-safety**: kill -9 посреди apply → после рестарта journal
+      консистентен, ни одной побитой строки (fuzz: 1000 случайных точек kill).
+- [ ] **Rollback**: apply N turns → revert → побайтовое сравнение с pristine.
+- [ ] End-to-end: диалог сloop-детектом → nudge применён → reload → поведение
+      изменилось в сторону bias (замер на наборе loop-промпатов).
+
+**Выход:** FWSP паритет по спеке, все тесты зелёные.
+
+### Этап 4 — AuxModel и триггеры (3–5 дней)
+
+**Делаем:**
+- [ ] Поднять оба AuxModel в MAD-Engine/Vulkan: Qwen3-Embedding-0.6B
+      (route-2 embedder, semantic), Qwen3.5-0.8B (draft/head=101).
+- [ ] Перенести логику `aux_nudge_turn`: конец хода → выборка ≤16 строк,
+      `loop_detected` (синтаксический детектор из `littlefluffyowl_detector`),
+      `Donor_Target`, `Max_Sequence` — Rust-порт по Ada-исходникам.
+- [ ] Guard-слои: loopguard, context_memory, embed_memo — что критично для
+     FWSP-качества, остальное отложить.
+
+**Тест:**
+- [ ] Loop-корпус: ~50 синтаксических зацикливаний (рус/en) → детектор
+      срабатывает ≥90%, false-positive < 5% на нормальном тексте.
+- [ ] A/B: 20 диалогов с FWSP on/off — субъективный чек + замер повторности
+      (n-gram repetition rate).
+
+**Выход:** автоматический nudge по итогам ходов работает end-to-end.
+
+### Этап 5 — Интеграция, UX, полировка (2–4 дня)
+
+- [ ] Серверные флаги: `--fwsp dry-run|apply|off`, `--fwsp-journal PATH`,
+      `--fwsp-max-rows`, интеграция с TUI/HUD (показ: применённые nudge,
+      reload-события, kill-switch).
+- [ ] Эндпоинты админки: `GET /fwsp/status`, `POST /fwsp/revert`,
+      `GET /fwsp/journal/tail`.
+- [ ] Документация: `README.md`, `docs/FWSP.md` (пользовательская спека),
+      `docs/ARCHITECTURE.md`.
+- [ ] License/attribution: Apache-2.0 наследуется от HF-репо — проверить
+      совместимость и оформить NOTICE.
+
+**Финальный тест:** полный regression-прогон (все этапы), 24h soak-тест
+сервера с периодическими FWSP-ходами.
+
+---
+
+## 3. Стратегия тестирования (сводно)
+
+| Уровень | Что | Инструмент |
+|---|---|---|
+| Unit | requantize/encode/decode/journal | cargo test + proptest |
+| Паритет спеки | Rust vs независимый Python-ref | 10k случайных кейсов, golden-файлы |
+| Числа | логиты vs HF transformers fp | L2-norm < 0.5%, top-logit parity (как DIF-Engine) |
+| Инференс | coherent output, скорость | smoke + bench (B7-протокол MAD-Engine) |
+| Надёжность | crash-safety, rollback, leak | kill-fuzz 1000 точек, soak 24h |
+| FWSP-поведение | loop-детект, A/B on/off | корпус 50 лупов, repetition-rate метрика |
+
+Правило: каждый этап мерджится только с зелёными тестами предыдущих.
+
+## 4. Риски и митигации
+
+1. **Снапшот «under construction»** — спека может уехать. → Фиксируем коммит;
+   при обновлении диффаем ATOMICTUNING.md и гоняем golden-регрессию.
+2. **PLE-интеграция — самое unknown-место** (мы не знаем точно, как oMLX
+   подмешивает n-gram bias в forward). → Этап 2 начинается со спайка по коду
+   oMLX (open source) + логам; worst case — просить автора/issues.
+3. **oQe mixed-precision loses** при реkvанте в IQ4_XS/Q4_K. → Два кванта на
+   сравнение + метрики паритета на этапе 1; worst case — свой packer в
+   MAD-Engine (дорого, только если MSE не сойдётся).
+4. **Vision-часть может быть сырой.** → v1 text-only, vision отдельным треком.
+5. **27 GB скачивания + место на диске.** → Проверить свободное место заранее.
+6. **Юридическое:** «adaptive weights» + trust_remote_code — весь код репо
+   читаем до запуска, никаких sideload-патчей из репо не исполняем; портим
+   только спеку, не их Python.
+
+## 5. Структура репо (целевая)
+
+```
+MAD-FWSP/
+├── PLAN.md                  # этот файл
+├── README.md
+├── docs/                    # CHECKPOINT_MANIFEST, CONVERSION, PLE_INTEGRATION,
+│   └── FWSP.md              # DISCREPANCIES, ARCHITECTURE
+├── refs/littlefluffyowl-58B/  # зафиксированный снапшот HF (git subtree/clone)
+├── tools/
+│   ├── inspect_st.py        # инвентаризация safetensors
+│   ├── convert_oqe/         # конвертер весов
+│   └── ref_fwsp.py          # независимый Python-эталон FWSP
+├── crates/
+│   ├── fwsp-core/           # requantize, journal, apply/revert/dry-run
+│   └── plegg/               # sidecar-формат PLE-таблиц: mmap + стриминг
+├── tests/                   # golden, proptest-кейсы, loop-корпус
+└── bench/                   # прогон B7-протокола
+```
+
+Зависимость от MAD-Engine: vendored-подмодуль или path-зависимость
+`~/ai-models/MAD-Engine` (решить: форк-ветка vs отдельный репо поверх).
+
+## 6. Чекпоинты приёмки
+
+- [ ] E0: manifest + discrepancies закрыты
+- [ ] E1: MSE/логит-паритет в допуске, конвертер детерминирован
+- [ ] E2: frozen owl отвечает, tok/s в допуске от базы, soak чист
+- [ ] E3: все FWSP-тесты (proptest/golden/crash/rollback) зелёные ★
+- [ ] E4: автонudge end-to-end на loop-корпусе
+- [ ] E5: 24h soak + документация + NOTICE → **v1.0**

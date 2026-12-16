@@ -1,0 +1,20 @@
+# weights / checkpoints — не в git
+*.safetensors
+*.gguf
+*.plegg
+*.bin
+models/
+checkpoints/
+refs/littlefluffyowl-58B/*.safetensors
+
+# rust
+target/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# данные
+*.log
+bench/results/
