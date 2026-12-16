@@ -1,8 +1,12 @@
 # MAD-FWSP — Architecture
 
-🇷🇺 Русская сводка — в конце файла.
+| 🌐 | 🇬🇧 English | 🇷🇺 Русский |
+|---|---|---|
+| **README** | [README.md](../README.md) | [README.ru.md](../README.ru.md) |
+| **Plan** | [PLAN.md](../PLAN.md) | [PLAN.ru.md](../PLAN.ru.md) |
+| **Docs** | [FWSP spec](FWSP.md) · [Architecture](ARCHITECTURE.md) 📍 · [NOTICE](../NOTICE) | 🇷🇺 саммари внутри каждой страницы |
 
-Детальный план и статус — [PLAN.md](../PLAN.md) ([рус](../PLAN.ru.md));
+Детальный план и статус — таблица «Plan» выше;
 пользовательская спека FWSP — [docs/FWSP.md](FWSP.md).
 
 ## Слои системы

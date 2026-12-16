@@ -1,6 +1,10 @@
 # FWSP — Forward Weight-Space Programming (user spec)
 
-🇷🇺 Русская сводка — в конце файла.
+| 🌐 | 🇬🇧 English | 🇷🇺 Русский |
+|---|---|---|
+| **README** | [README.md](../README.md) | [README.ru.md](../README.ru.md) |
+| **Plan** | [PLAN.md](../PLAN.md) | [PLAN.ru.md](../PLAN.ru.md) |
+| **Docs** | [FWSP spec](FWSP.md) 📍 · [Architecture](ARCHITECTURE.md) · [NOTICE](../NOTICE) | 🇷🇺 саммари внутри каждой страницы |
 
 FWSP — это пользовательская спека механизма **bounded packed-weight
 nudging** из [LittleFluffyOwl-58B](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B)

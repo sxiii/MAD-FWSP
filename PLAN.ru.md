@@ -1,6 +1,10 @@
 # MAD-FWSP — план проекта
 
-🇬🇧 English version: [PLAN.md](PLAN.md) · 🇷🇺 Русская версия: этот файл
+| 🌐 | 🇬🇧 English | 🇷🇺 Русский |
+|---|---|---|
+| **README** | [README.md](README.md) | [README.ru.md](README.ru.md) |
+| **План** | [PLAN.md](PLAN.md) | 📍 этот файл |
+| **Доки** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 саммари внутри каждой страницы |
 
 > Портирование модели **LittleFluffyOwl-58B** (albertstarfield/LittleFluffyOwl-58B, HF)
 > на **MAD-Engine** для **AMD Radeon RX 7900 XTX (gfx1100) / Garuda Linux**,
