@@ -701,14 +701,24 @@ FWSP spec.
       Qwen3.5-0.8B 248320 rows); live cycle on a scratch copy: apply
       2 rows (repel 0.02 correctly "unchanged") → revert → sha256
       identical to original, audit OK. 5 unit tests.
-- [ ] **E4b decision — how to RUN the AuxModels** (needed for the semantic
-      gate cosine-0.92 and the chat guard, not for nudges): MAD-Engine is
-      single-arch (`qwen4exp` only — "the one model this engine runs"), so
-      options: (1) port qwen3/qwen3_5 to MAD-Engine/Vulkan (days, GPU-fault
-      risk), (2) llama.cpp Vulkan (native qwen3 support; needs MLX→GGUF
-      conversion; separate engine), (3) defer — syntactic loopguard already
-      works without the embedder. User leaning: llama or another
-      purpose-built Vulkan engine for these two models specifically.
+- [x] **E4b.1 — embedder running via llama.cpp + mlx2gguf**
+      (2026-12-16, commit `a57593f`): MAD-Engine turned out single-arch
+      (`qwen4exp` only), so the AuxModels go through the user's llama.cpp
+      (build 10448, native `qwen3`/`qwen3_5` support, ROCm/HIP backend —
+      no Vulkan port needed). New crate `mlx2gguf`: MLX 4-bit affine
+      safetensors → GGUF v3 (BF16 matrices + F32 norms — zero info loss vs
+      the source 4-bit), KV/tokenizer per a live Qwen3-0.6B GGUF template,
+      section-relative tensor offsets (this llama.cpp reader's contract),
+      `pooling_type=LAST`. Converted Qwen3-Embedding-0.6B → 310 tensors,
+      1.12 GiB, 2.3 s. **Live test: `llama-server --embedding` on CPU —
+      health ok, 3×1024 vectors, cos(same)=1.0, cos(different)=0.31.**
+- [ ] E4b.2: Qwen3.5-0.8B draft (qwen3_5 SSM arch — conversion is the
+      bigger lift: ssm tensors, gated delta net contracts per
+      `conversion/qwen.py Qwen3_5TextModel`).
+- [ ] E4b.3: wire the embedder into the pipeline — `semantic_repeat`
+      cosine≥0.92 gate over the last-turn embeddings (loopguard already
+      has the pure cosine fn), server-side helper around
+      `POST http://127.0.0.1:18093/v1/embeddings`.
 - [ ] Port the `aux_nudge_turn` logic: end of turn → select ≤16 rows,
       `loop_detected` (loopguard output), `Donor_Target`, `Max_Sequence`
       — Rust port from the Ada sources.

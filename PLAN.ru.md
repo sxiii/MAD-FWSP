@@ -697,14 +697,25 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       (embedder 151669 строк, Qwen3.5-0.8B 248320); живой цикл на scratch-
       копии: apply 2 строк (repel 0.02 корректно "unchanged") → revert →
       sha256 идентичен оригиналу, audit OK. 5 юнит-тестов.
-- [ ] **Решение E4b — КАК ЗАПУСКАТЬ AuxModels** (нужно для semantic-гейта
-      cosine-0.92 и chat-гарда, не для нуджей): MAD-Engine од/arch
-      (`qwen4exp` — "the one model this engine runs"), варианты:
-      (1) порт qwen3/qwen3_5 в MAD-Engine/Vulkan (дни, GPU-риск),
-      (2) llama.cpp Vulkan (нативная поддержка qwen3; нужен конверт
-      MLX→GGUF; отдельный движок), (3) отложить — синтаксический loopguard
-      уже работает без эмбеддера. Юзер склоняется: либо лама, либо другой
-      заточенный Vulkan-движок конкретно под эти две модели и эту карту.
+- [x] **E4b.1 — эмбеддер запущен через llama.cpp + mlx2gguf**
+      (2026-12-16, коммит `a57593f`): MAD-Engine оказался од/arch
+      (`qwen4exp` только), поэтому AuxModels идут через пользовательский
+      llama.cpp (build 10448, нативная поддержка `qwen3`/`qwen3_5`,
+      ROCm/HIP-бэкенд — Vulkan-порт не нужен). Новый крейт `mlx2gguf`:
+      MLX 4-bit affine safetensors → GGUF v3 (BF16-матрицы + F32-нормы —
+      ноль потерь относительно исходных 4 бит), KV/tokenizer по живому
+      шаблону Qwen3-0.6B GGUF, секционные tensor offsets (контракт этого
+      ридера), `pooling_type=LAST`. Конверт Qwen3-Embedding-0.6B →
+      310 тензоров, 1.12 GiB, 2.3 с. **Живой тест: `llama-server
+      --embedding` на CPU — health ok, 3×1024 векторов,
+      cos(same)=1.0, cos(diff)=0.31.**
+- [ ] E4b.2: draft Qwen3.5-0.8B (архитектура qwen3_5 SSM — конверт
+      посложнее: ssm-тензоры, контракты gated delta net по
+      `conversion/qwen.py Qwen3_5TextModel`).
+- [ ] E4b.3: hookup эмбеддера в пайплайн — гейт `semantic_repeat`
+      cosine≥0.92 по эмбеддингам последнего хода (у loopguard уже есть
+      чистая cosine-функция), серверный хелпер вокруг
+      `POST http://127.0.0.1:18093/v1/embeddings`.
 - [ ] Перенести логику `aux_nudge_turn`: конец хода → выборка ≤16 строк,
       `loop_detected` (выход loopguard), `Donor_Target`, `Max_Sequence`
       — Rust-порт по Ada-исходникам.
