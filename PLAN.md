@@ -351,6 +351,27 @@ FWSP spec.
       one word per buffer class (res / mixed / out / GDN-state, the last
       covering S + conv window), printed together — the next run names the
       guilty buffer outright (vendor a094584).
+- [x] **AQ decode root cause FOUND AND FIXED** (ktrace11 → matvec parity,
+      2026-12-16): the per-class NaN flags showed the GDN state pre-poisoned
+      and the mixer input NaN from a *clean* residual — pointing at the AQ
+      weight decode, never parity-tested until now. `tests/matvec.rs`
+      (restored for the `rb` argument + AQ geometry) reproduced it
+      immediately: `blk.0.ffn_gate_exps` AQ2 off by 1.8e-1. Three bugs, all
+      in the FWSP AQ path (vendor 693df92):
+      1. `unit_aq.glsl` dotted every 16-weight unit against the **first 16
+         activations** (`x4(i)` instead of `x4(4u+i)`);
+      2. the per-unit code base advanced `16·bits/32` **bytes** — that count
+         is words; byte-addressed `W32` needs `2·bits` bytes per unit;
+      3. `#if AQ_BITS == 8` on a **specialization constant** — the
+         preprocessor can't see spec constants, so the AQ2 `#else` branch ran
+         for *every* AQ type (`unit_aq.glsl`, `embed_aq.comp`). Runtime
+         `if/else if/else` now; the compiler DCEs per specialization.
+      Plus `quant::deq_aq` multi-row support (it only decoded one row, which
+      is why the CPU reference never ran against LFO) and a block-reveal
+      harness (`tests/aq_dbg.rs`). **Result: matvec_all_types passes on
+      LFO-58B — AQ2/AQ4/AQ8 × all K, worst rel err 1.57e-7 (tol 2e-6).**
+      Next run should clear the NaN; if coherent text appears, E2's smoke is
+      effectively done and the candle oracle is next.
 - [ ] Remaining E2 work: GPU serve smoke, non-sync (representative mode),
       then coherent-output check + smoke vs oracle
 
