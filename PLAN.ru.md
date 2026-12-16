@@ -611,7 +611,11 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       CLI `fwsp dry-run|apply|revert|list|audit` + plan JSON;
 - [ ] **Reload** с инвалиацией LRU-кэша PLE-строк (атомарный swap region);
 - [x] `revert` / rollback по turn_id (CORRUPT-refusal при внешнем изменении
-      файла); canary-проверка после N записей — остаётся (нужен сервер);
+      файла); **canary** (`src/canary.rs` + CLI `fwsp canary
+      snapshot|compare`): контрольные промпты через живой сервер (сырой
+      HTTP, greedy), точное сравнение с позицией первого расхождения,
+      exit 1 при дрейфе — гейт авто-отката остаётся в E4, где живёт
+      evaluation;
 - [x] Лимиты: `Max_Selected=16` строк/ход, dry-run по умолчанию;
 - [x] **Движок ест зеркало** (vendor `mad-fwsp-aq` 2a8d5ec):
       `select_plegg()` — `--ngram *.plegg` грузит sidecar в owned-память
@@ -650,9 +654,13 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 - [x] **Паритет с эталоном**: независимая реализация из текста спеки
       (отдельный floor/tie-код) — 10k случайных строк, коды совпадают
       поэлементно.
-- [ ] **Crash-safety**: симуляция «краш между journal.begin и записью байтов»
-      есть (pending висит, байты не тронуты, revert не трогает); fuzz 1000
-      случайных точек kill -9 — остаётся.
+- [x] **Crash-safety**: симуляция «краш между journal.begin и записью байтов»
+      есть; **fuzz 1000 случайных точек kill** (`tests/crash_fuzz.rs`,
+      seeded splitmix64, 4 позиции обрыва на запись: до begin / pending со
+      старыми байтами / pending с новыми / полностью) — инварианты держатся
+      каждую итерацию: журнал консистентен, applied-строки на диске == new,
+      pending-строки определённы, revert восстанавливает ровно applied-множество,
+      audit сообщает ровно про pending-краши.
 - [x] **Rollback**: apply 2 turn-операции → revert → побайтовое сравнение с
       pristine (юнит-тест).
 - [ ] End-to-end: диалог сloop-детектом → nudge применён → reload → поведение

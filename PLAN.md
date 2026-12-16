@@ -616,8 +616,10 @@ FWSP spec.
       CLI `fwsp dry-run|apply|revert|list|audit` + JSON plan;
 - [ ] **Reload** with PLE-row LRU cache invalidation (atomic region swap);
 - [x] `revert` / rollback by turn_id (CORRUPT refusal if the file changed
-      outside the journal); canary check after N records — remains (needs
-      the server);
+      outside the journal); **canary** (`src/canary.rs` + CLI `fwsp canary
+      snapshot|compare`): control prompts through the live server (raw HTTP,
+      greedy), exact-compare with first-diff position, exit 1 on drift —
+      the auto-revert gate stays in E4 where the evaluation lives;
 - [x] Limits: `Max_Selected=16` rows/turn, dry-run by default;
 - [x] **Engine eats the mirror** (vendor `mad-fwsp-aq` 2a8d5ec):
       `select_plegg()` — `--ngram *.plegg` loads the sidecar into owned
@@ -657,9 +659,13 @@ FWSP spec.
 - [x] **Parity with the reference**: independent implementation from the
       spec text (separate floor/tie code path) — 10k random rows, codes
       match elementwise.
-- [ ] **Crash-safety**: simulated "crash between journal.begin and the byte
-      write" covered (pending stays pending, bytes untouched, revert skips
-      it); fuzz 1000 random kill -9 points remains.
+- [x] **Crash-safety**: simulated "crash between journal.begin and the byte
+      write" covered; **fuzz 1000 random kill points** (`tests/crash_fuzz.rs`,
+      seeded splitmix64, 4 kill positions per record: before begin / pending
+      with old bytes / pending with new bytes / full) — invariants hold every
+      iteration: journal consistent, applied rows == new on disk, pending
+      rows well-defined, revert restores exactly the applied set, audit
+      reports exactly the pending crashes.
 - [x] **Rollback**: apply 2 turn-ops → revert → byte-compare with pristine
       (unit test).
 - [ ] End-to-end: dialogue with loop detection → nudge applied → reload →

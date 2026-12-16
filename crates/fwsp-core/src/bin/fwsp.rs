@@ -82,6 +82,50 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| default_journal(&arg));
 
     match cmd {
+        // canary: snapshot/compare контрольных промптов до и после FWSP
+        "canary" => {
+            let sub = args.get(2).cloned().context("canary <snapshot|compare>")?;
+            let url = arg_opt(&args, "--url").unwrap_or("http://127.0.0.1:18091".into());
+            let prompts_f = arg_opt(&args, "--prompts").context("--prompts FILE")?;
+            let prompts: Vec<String> = std::fs::read_to_string(&prompts_f)?
+                .lines()
+                .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+                .map(String::from)
+                .collect();
+            anyhow::ensure!(!prompts.is_empty(), "пустой список промптов");
+            let max_tokens: u32 = arg_opt(&args, "--max-tokens")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(64);
+            match sub.as_str() {
+                "snapshot" => {
+                    let out = arg_opt(&args, "--out").context("--out FILE")?;
+                    let snaps = fwsp_core::canary::snapshot(&url, &prompts, max_tokens)?;
+                    std::fs::write(&out, serde_json::to_string_pretty(&snaps)?)?;
+                    println!("canary snapshot: {} промптов -> {out}", snaps.len());
+                }
+                "compare" => {
+                    let base_f = arg_opt(&args, "--base").context("--base FILE")?;
+                    let base: Vec<String> = serde_json::from_str(&std::fs::read_to_string(&base_f)?)?;
+                    anyhow::ensure!(base.len() == prompts.len(), "длина baseline != списку промптов");
+                    let cur = fwsp_core::canary::snapshot(&url, &prompts, max_tokens)?;
+                    let diffs = fwsp_core::canary::compare(&base, &cur);
+                    let mut drift = 0;
+                    for (i, same, pos) in &diffs {
+                        if *same {
+                            println!("prompt {i}: identical");
+                        } else {
+                            drift += 1;
+                            println!("prompt {i}: DRIFT at char {:?}", pos);
+                        }
+                    }
+                    println!("canary: {}/{} промптов совпало", diffs.len() - drift, diffs.len());
+                    if drift > 0 {
+                        std::process::exit(1);
+                    }
+                }
+        other => anyhow::bail!("canary {other} (snapshot|compare)"),
+            }
+        }
         // plegg-адаптер: plan.target.path — файл *.plegg, ops те же
         "ple" | "ple-apply" => {
             let plan: Plan = serde_json::from_str(&std::fs::read_to_string(&arg)?)?;
@@ -227,6 +271,10 @@ fn default_journal(plan_path: &str) -> String {
         .unwrap_or_else(|| PathBuf::from("fwsp-journal.jsonl"))
         .to_string_lossy()
         .into()
+}
+
+fn arg_opt(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
 fn target(pt: &PlanTarget) -> Target {
