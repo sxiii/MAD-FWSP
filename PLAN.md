@@ -287,8 +287,30 @@ FWSP spec.
       every AQ blob (`aq_interleave`); reconverted 911/911 verify OK,
       aq_parity OK
 
-- [ ] Remaining E2 work: GPU serve smoke (AQ kernels execute for the first
-      time), then smoke vs oracle
+- [x] **GPU fault in the MTP draft chain: root-caused and guarded**
+      (2026-12-16, `MAD_SYNC=1` serialized-submission tracing):
+      `mtp_in` (decode MTP input) read token id `0xFFFFFFFD` from the step
+      buffer's `STEP_MTP_OUT` slot (the previous draft's sampler output,
+      drafts chain GPU-side) and computed `token_embd + tok·1408 + 96` —
+      an exact, proven out-of-bounds read → card page fault. Two defects
+      fixed in the vendored engine (branch `mad-fwsp-aq`, commit 265a326):
+      1. `mtp_in`/`pf_mtp_in` decoded `token_embd` with a hardcoded Q5_K
+         reader (1408 B rows) while LFO's embedding is AQ8 gs64 (2176 B
+         rows) — garbage MTP inputs even for valid tokens. Kernels now take
+         `row_bytes`/`emb_bits`/`rows` pushes and decode AQ 2/4/8-bit
+         (MFAQ interleaved rows) like `embed_aq.comp`.
+      2. Token bound guard (`emb_tok`): an id ≥ vocab decodes row 0 instead
+         of reading out of bounds — a bad draft token now yields a garbage
+         draft (rejected by verification), never a wild read. This closes
+         the class of "bad token kills the desktop" faults.
+      Still open: the origin of `0xFFFFFFFD` at `STEP_MTP_OUT` (no traced
+      writer can produce it; `copy`/`fill` were untraced and are now
+      traced; `MAD_KTRACE` dumps each draft's raw sampler output). The
+      `MAD_KTRACE` fault report also prints once per process now instead
+      of after every dispatch.
+- [ ] Remaining E2 work: GPU serve smoke with the guard build (fault must
+      not recur; coherent output expected after the AQ emb fix), then
+      smoke vs oracle
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
