@@ -863,8 +863,16 @@ periodic FWSP turns. Soak harness ready: `run-soak-24h.sh` (vendored server
 `--fwsp dry-run` on :18093, periodic health/status/chat/ple-turn, hourly RSS
 log, prod-port guard). Default 6h as the v1.0 release gate; 24h
 (`DURATION_MIN=1440`) is an optional overnight run for slow-leak drift.
-**Run pending**: `tmux new -s soak -d ./run-soak-24h.sh`
-(background processes do not survive agent shell calls — run in tmux).
+**First soak run (2026-12-16, 12:10–17:22 local): FAIL — root cause found**:
+engine panics on the first chat at `hc/fused.rs:184` — `fused mixer: no
+kernel for AQ8`; the fused hyper-connection mixer only has Q8_0/Q5_K/Q6_K
+kernels, while the converted GGUF carries AQ8 in `output_hc_up/down`
+(and 479 other AQ8 roles per `oqe-conv/mapping.rs`). Server dies, all
+further checks fail in cascade. **Fix:** soak now exports `HC_PLAIN=1`
+(unfused mixer path — generic `mv_aq`, AQ-aware); fused AQ kernels are a
+performance TODO. Script hardened: VRAM preflight (≥15 GiB free, clear
+fail), server-death watchdog, abort after 20 consecutive health failures.
+**Re-run pending** (needs the card free — production on :18090 holds ~23.3 GB).
 
 ---
 

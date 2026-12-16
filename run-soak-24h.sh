@@ -47,7 +47,23 @@ fi
 log "soak старт: duration=${DURATION_MIN}m fwsp_every=${FWSP_EVERY_MIN}m chat_every=${CHAT_EVERY_MIN}m port=$PORT"
 log "logdir=$LOGDIR"
 
-"$SRV_BIN" --model "$M" --ngram "$PLEGG" \
+# Предполёт: должна быть свободна VRAM под загрузку модели (~13.5 GB) —
+# иначе первая же chat-итерация уронит движок и soak пройдёт зря.
+VRAM_USED=$(cat /sys/class/drm/card*/device/mem_info_vram_used 2>/dev/null | head -1)
+VRAM_TOTAL=$(cat /sys/class/drm/card*/device/mem_info_vram_total 2>/dev/null | head -1)
+if [[ -n "${VRAM_USED:-}" && -n "${VRAM_TOTAL:-}" ]]; then
+    FREE=$(( VRAM_TOTAL - VRAM_USED ))
+    log "VRAM: занято $((VRAM_USED/1024/1024)) MiB из $((VRAM_TOTAL/1024/1024)) MiB, свободно $((FREE/1024/1024)) MiB"
+    if (( FREE < 15*1024*1024*1024 )); then
+        fail "свободно только $((FREE/1024/1024)) MiB VRAM — нужно ≥15360 MiB. Освободите карту (прод-сервер на :18090?) и повторите"
+    fi
+fi
+
+# HC_PLAIN=1: fused-миксер движка не имеет AQ-кернелов (hc/fused.rs: Q8_0/Q5_K/Q6_K
+# только), а LFO GGUF использует AQ8 в hc_up/hc_down — fused-путь паникует
+# 'fused mixer: no kernel for AQ8'. unfused-путь (generic mv_aq) AQ-aware.
+# Fused AQ-кернелы — отдельная задача на производительность (TODO).
+HC_PLAIN=1 "$SRV_BIN" --model "$M" --ngram "$PLEGG" \
     --fwsp dry-run --fwsp-journal "$JOURNAL" \
     --port "$PORT" --ctx 65536 \
     >"$LOGDIR/server.log" 2>&1 &
@@ -58,7 +74,7 @@ sleep 10
 kill -0 "$SRV" 2>/dev/null || { tail -20 "$LOGDIR/server.log" >>"$LOG"; fail "сервер не поднялся"; }
 log "сервер PID=$SRV поднялся"
 
-FWSP_N=0; CHAT_N=0; ERR_N=0
+FWSP_N=0; CHAT_N=0; ERR_N=0; HEALTH_FAIL_STREAK=0
 END=$(( $(date +%s) + DURATION_MIN * 60 ))
 NEXT_FWSP=$(date +%s); NEXT_CHAT=$(( $(date +%s) + 60 )); NEXT_HR=$(( $(date +%s) + 3600 ))
 
@@ -66,9 +82,23 @@ while [[ $(date +%s) -lt $END ]]; do
     sleep 30
     NOW=$(date +%s)
 
-    # health каждый цикл (дёшево)
-    if ! curl -sf -m 10 "$URL/health" >>"$LOGDIR/health.jsonl" 2>>"$LOG"; then
-        ERR_N=$((ERR_N + 1)); log "health FAIL (накоплено $ERR_N)"
+    # watchdog: если сервер умер — сразу стоп с хвостом лога (не молчать часами)
+    if ! kill -0 "$SRV" 2>/dev/null; then
+        tail -30 "$LOGDIR/server.log" >>"$LOG"
+        fail "сервер умер — см. $LOGDIR/server.log"
+    fi
+
+    # health каждый цикл (дёшево); 20 подряд отказов = сервер в отказе, стоп
+    if curl -sf -m 10 "$URL/health" >>"$LOGDIR/health.jsonl" 2>>"$LOG"; then
+        HEALTH_FAIL_STREAK=0
+    else
+        HEALTH_FAIL_STREAK=$((HEALTH_FAIL_STREAK + 1))
+        ERR_N=$((ERR_N + 1))
+        log "health FAIL #$HEALTH_FAIL_STREAK подряд (всего $ERR_N)"
+        if (( HEALTH_FAIL_STREAK >= 20 )); then
+            tail -30 "$LOGDIR/server.log" >>"$LOG"
+            fail "health отказывает 20 циклов подряд — сервер в отказе, см. $LOGDIR/server.log"
+        fi
     fi
 
     if [[ $NOW -ge $NEXT_FWSP ]]; then
