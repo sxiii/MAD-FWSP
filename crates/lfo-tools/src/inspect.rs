@@ -32,13 +32,13 @@ fn parse_header(buf: &[u8]) -> Result<(Map<String, Value>, usize)> {
     Ok((map, 8 + hlen))
 }
 
-fn read_head(path: &Path) -> Result<Map<String, Value>> {
+fn read_head(path: &Path) -> Result<(Map<String, Value>, usize)> {
     let mut f = File::open(path)
         .with_context(|| format!("открыть {}", path.display()))?;
     let mut buf = vec![0u8; HEADER_CAP];
     let n = f.read(&mut buf)?;
     buf.truncate(n);
-    parse_header(&buf).map(|(h, _)| h)
+    parse_header(&buf)
 }
 
 fn dtype_bytes(dt: &str) -> usize {
@@ -223,11 +223,185 @@ fn paths_from_download_log(log: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(out)
 }
 
+// ---- spot-check: decode → re-encode round-trip n-gram строк (byte-exact) ----
+
+fn bf16_to_f32(w: u16) -> f32 {
+    f32::from_bits((w as u32) << 16)
+}
+
+/// round-half-to-even до ближайшего целого (spec: roundTiesToEven).
+fn round_ties_to_even(x: f64) -> f64 {
+    let r = x.round();
+    if (x - x.trunc()).abs() == 0.5 && (r as i64) % 2 != 0 {
+        r - x.signum()
+    } else {
+        r
+    }
+}
+
+fn spot_check(dir: &Path, config: &Value) -> Result<()> {
+    let tc = config.get("text_config").unwrap_or(config);
+    let _ = tc;
+    // index: key -> файл
+    let index_text = std::fs::read_to_string(dir.join("model.safetensors.index.json"))?;
+    let index: Value = serde_json::from_str(&index_text)?;
+    let wmap = index.get("weight_map").context("нет weight_map")?;
+
+    // заголовки всех шардов
+    let mut headers: Vec<(PathBuf, Map<String, Value>)> = Vec::new();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().starts_with("model-") && n.to_string_lossy().ends_with(".safetensors"))
+                .unwrap_or(false)
+        })
+        .collect();
+    files.sort();
+    let mut bases: Vec<(PathBuf, usize)> = Vec::new();
+    for f in files {
+        let (h, base) = read_head(&f)?;
+        bases.push((f.clone(), base));
+        headers.push((f.clone(), h));
+    }
+
+    // найти prefix n-gram и head 0
+    let mut prefix: Option<String> = None;
+    for (_, h) in &headers {
+        for k in h.keys() {
+            if k.contains("ngram") && k.contains(".shards.0.") && k.ends_with(".weight") {
+                prefix = Some(k.split(".shards.0.").next().unwrap().to_string());
+                break;
+            }
+        }
+        if prefix.is_some() {
+            break;
+        }
+    }
+    let prefix = prefix.context("n-gram prefix не найден")?;
+    eprintln!("prefix: {prefix}");
+
+    // global scale
+    let gkey = headers
+        .iter()
+        .flat_map(|(_, h)| h.keys())
+        .find(|k| k.contains("ngram") && k.ends_with("weight_scale"))
+        .cloned()
+        .or_else(|| {
+            headers
+                .iter()
+                .flat_map(|(_, h)| h.keys())
+                .find(|k| k.ends_with("weight_scale"))
+                .cloned()
+        })
+        .context("global weight_scale не найден")?;
+    let (gfile, gheader) = headers
+        .iter()
+        .find(|(_, h)| h.contains_key(&gkey))
+        .context("шард global scale")?;
+    let (gstart, gend) = range_of(gheader, &gkey)?;
+    let gbase = bases.iter().find(|(p, _)| p == gfile).map(|(_, b)| *b).unwrap_or(0);
+    let gbuf = read_range(gfile, gbase + gstart, gbase + gend)?;
+    eprintln!("gfile={}", gfile.display());
+    eprintln!("gbuf={} bytes: {:02x?} (range {gstart}..{gend})", gbuf.len(), &gbuf[..gbuf.len().min(8)]);
+    let global_scale = bf16_to_f32(u16::from_le_bytes([gbuf[0], gbuf[1]])) as f64;
+    eprintln!("global_scale: {global_scale}");
+
+    // строки: head 0, row 0 / row_count-2 / row_count-1
+    let row_count = {
+        let k = format!("{prefix}.shards.0.weight");
+        let shape = headers[0].1.get(&k).and_then(|e| e.get("shape"))
+            .context("shape weight")?;
+        shape[0].as_u64().unwrap() as usize
+    };
+    let mut all_ok = true;
+    for (head, row) in [(0usize, 0usize), (0, row_count - 2), (0, row_count - 1)] {
+        // читаем weight/scales/biases строки `row` по data_offsets
+        let mut wbytes = Vec::new();
+        let mut sbytes = Vec::new();
+        let mut bbytes = Vec::new();
+        for (suffix, out, per_row) in [
+            ("weight", &mut wbytes, 64usize),
+            ("scales", &mut sbytes, 8),
+            ("biases", &mut bbytes, 8),
+        ] {
+            let key = format!("{prefix}.shards.{head}.{suffix}");
+            let file = wmap.get(&key).and_then(|v| v.as_str())
+                .with_context(|| format!("{key} не в weight_map"))?;
+            let (_, header) = headers.iter()
+                .find(|(p, _)| p.file_name().unwrap().to_string_lossy() == file)
+                .context("шард по ключу")?;
+            let (s, e) = range_of(header, &key)?;
+            let base = bases.iter().find(|(p, _)| p.file_name().unwrap().to_string_lossy() == file)
+                .map(|(_, b)| *b).unwrap_or(0);
+            let buf = read_range(&dir.join(file), base + s, base + e)?;
+            // строка fixed-size: смещение = row * (len / row_count)
+            let row_bytes = buf.len() / row_count;
+            assert_eq!(row_bytes, per_row, "{suffix}: row_bytes={row_bytes}");
+            out.extend_from_slice(&buf[row * row_bytes..(row + 1) * row_bytes]);
+        }
+        // decode: 16 u32 слов; 4 группы по 4 слова (32 значения); nibble low-first
+        let words: Vec<u32> = wbytes.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let mut decoded = Vec::with_capacity(128);
+        for g in 0..4 {
+            let sc = bf16_to_f32(u16::from_le_bytes([sbytes[g * 2], sbytes[g * 2 + 1]])) as f64;
+            let bi = bf16_to_f32(u16::from_le_bytes([bbytes[g * 2], bbytes[g * 2 + 1]])) as f64;
+            for w in &words[g * 4..g * 4 + 4] {
+                for nib in 0..8 {
+                    let q = ((w >> (nib * 4)) & 0xF) as f64;
+                    decoded.push(sc * q + bi);
+                }
+            }
+        }
+        // re-encode: q' = clamp(round_even((v - b)/s), 0, 15), nibble low-first
+        let mut reencoded = [0u32; 16];
+        for g in 0..4 {
+            let sc = bf16_to_f32(u16::from_le_bytes([sbytes[g * 2], sbytes[g * 2 + 1]])) as f64;
+            let bi = bf16_to_f32(u16::from_le_bytes([bbytes[g * 2], bbytes[g * 2 + 1]])) as f64;
+            for wi in 0..4 {
+                let mut acc = 0u32;
+                for nib in 0..8 {
+                    let v = decoded[g * 32 + wi * 8 + nib];
+                    let q = round_ties_to_even((v - bi) / sc).clamp(0.0, 15.0) as u32;
+                    acc |= q << (nib * 4);
+                }
+                reencoded[g * 4 + wi] = acc;
+            }
+        }
+        let reencoded_bytes: Vec<u8> = reencoded.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let ok = reencoded_bytes == wbytes;
+        println!("head {head} row {row}: decode→re-encode {}", if ok { "BYTE-EXACT ✓" } else { "MISMATCH ✗" });
+        if !ok {
+            all_ok = false;
+        }
+    }
+    if !all_ok {
+        bail!("spot-check провален");
+    }
+    Ok(())
+}
+
+fn range_of(header: &Map<String, Value>, key: &str) -> Result<(usize, usize)> {
+    let e = header.get(key).context("ключ в заголовке")?;
+    let offs = e.get("data_offsets").and_then(|v| v.as_array()).context("data_offsets")?;
+    Ok((offs[0].as_u64().unwrap() as usize, offs[1].as_u64().unwrap() as usize))
+}
+
+fn read_range(path: &Path, start: usize, end: usize) -> Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = File::open(path)?;
+    f.seek(SeekFrom::Start(start as u64))?;
+    let mut buf = vec![0u8; end - start];
+    f.read_exact(&mut buf)?;
+    Ok(buf)
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut config_path: Option<PathBuf> = None;
     let mut from_log: Option<PathBuf> = None;
     let mut targets: Vec<PathBuf> = Vec::new();
+    let mut do_spot_check = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -240,11 +414,22 @@ fn main() -> Result<()> {
                 from_log = Some(PathBuf::from(args[i + 1].clone()));
                 i += 2;
             }
+            "--spot-check" => {
+                do_spot_check = true;
+                i += 1;
+            }
             other => {
                 targets.push(PathBuf::from(other));
                 i += 1;
             }
         }
+    }
+
+    if do_spot_check {
+        let dir = targets.first().cloned().context("--spot-check требует папку")?;
+        let cfg_path = config_path.context("--spot-check требует --config")?;
+        let cfg: Value = serde_json::from_str(&std::fs::read_to_string(cfg_path)?)?;
+        return spot_check(&dir, &cfg);
     }
 
     let config = match &config_path {
@@ -264,7 +449,7 @@ fn main() -> Result<()> {
                 path
             };
             eprintln!("header: {}", path.display());
-            headers.push((shard.clone(), read_head(&path)?));
+            headers.push((shard.clone(), read_head(&path)?.0));
         }
     } else if targets.is_empty() {
         bail!("укажите файлы/папки или --from-download-log");
@@ -281,10 +466,10 @@ fn main() -> Result<()> {
                     .collect();
                 files.sort();
                 for f in files {
-                    headers.push((f.display().to_string(), read_head(&f)?));
+                    headers.push((f.display().to_string(), read_head(&f)?.0));
                 }
             } else {
-                headers.push((t.display().to_string(), read_head(t)?));
+                headers.push((t.display().to_string(), read_head(t)?.0));
             }
         }
     }

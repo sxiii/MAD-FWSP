@@ -134,9 +134,11 @@
       `littlefluffyowl_aux_nudge.ads` — семантика извлечена в манифесте
 - [x] Vision: bf16 vision_tower присутствует (0.89 GB); статус работоспособности —
       зафиксировано **v1 text-only**, vision отложен
-- [ ] **Хвост:** дождаться завершения `hf download` и прогнать
-      `tools/inspect_st.py local .downloads/lfo58b` для финальной сверки
-      байтовых смещений (spot-check decode 3 строк, byte-exact round-trip)
+- [x] **Хвост закрыт 2026-12-16:** download завершён (11/11 файлов, 27.265 GB
+      = metadata total, побайтово); `lfo-inspect --spot-check`: global_scale=1.0
+      (0x3f80 bf16 ✓), decode→re-encode 3 n-gram строк (head 0, rows 0 /
+      1250026 / 1250027) — **BYTE-EXACT** ✓; исправлен важный нюанс:
+      `data_offsets` в safetensors относительны начала data-секции (+header)
 
 **Тест:** скрипт `tools/inspect_st.py` печатает manifest тензоров; ручной
 spot-check 3 строк эмбеддинга: decode → scale/bias → re-encode → byte-exact.
