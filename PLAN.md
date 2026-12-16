@@ -626,6 +626,15 @@ FWSP spec.
       flag, the mlock thread skips owned tables. Verified via
       `amd-engine info`: "ngram replacement AQ4, 80 bytes per row".
       `run-lfo-test.sh`: `PLEGG=1` serves from the mirror;
+- [x] **Hot reload without restart** (vendor `mad-fwsp-aq` a1c7f52):
+      `POST /admin/ple-reload {"rows":[...]}` — the jobs loop re-reads the
+      listed 80 B rows from the sidecar into the owned table (bounds-checked
+      in-place patch; only between generations, `Arc::get_mut` guard;
+      409 on refusal). FWSP flow is now: `fwsp ple-apply` → curl the
+      endpoint → next token already sees the new rows (the plegg-crate LRU
+      `invalidate` is the same contract for offline tooling). Integration
+      test on the real artifacts: tamper → reload → decode changes;
+      restore → reload → decode exact;
 - [x] **fwsp ↔ plegg link** (2026-12-16): `inter` module — 80 B
       interleaved-row adapter (`split_row`/`pack_row`, scales/biases
       preserved), `run_ple_turn` journal-first with read-back verify;

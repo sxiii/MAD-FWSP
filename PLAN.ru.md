@@ -620,6 +620,15 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       `Table.owned`, mlock-поток пропускает owned-таблицы. Проверено через
       `amd-engine info`: "ngram replacement AQ4, 80 bytes per row".
       В `run-lfo-test.sh`: `PLEGG=1` — serve из зеркала;
+- [x] **Hot-reload без рестарта** (vendor `mad-fwsp-aq` a1c7f52):
+      `POST /admin/ple-reload {"rows":[...]}` — jobs-цикл перечитывает
+      указанные 80B-строки из sidecar в owned-таблицу (bounds-checked
+      in-place патч; только между генерациями, guard `Arc::get_mut`;
+      409 при отказе). Поток FWSP теперь: `fwsp ple-apply` → curl
+      эндпоинта → следующий же токен видит новые строки (LRU `invalidate`
+      из крейта plegg — тот же контракт для офлайн-тулинга). Интеграционный
+      тест на реальных артефактах: tamper → reload → decode изменился;
+      restore → reload → decode точный;
 - [x] **Связка fwsp ↔ plegg** (2026-12-16): модуль `inter` — адаптер
       интерлиaved-строк 80 B (`split_row`/`pack_row`, scales/biases
       сохраняются), `run_ple_turn` journal-first с read-back verify;
