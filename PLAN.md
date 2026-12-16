@@ -558,9 +558,16 @@ FWSP spec.
       1.9e-4 (single positions where the oracle logit norm is small — the KL
       figures show the distributions agree). Generated text coherent in all
       three. `test greedy_vs_reference ... ok`.
+- [x] **Diagnostic scaffolding removed** (vendor `mad-fwsp-aq` f6a832b):
+      the prefill nanchk scans/value dumps from the gibberish hunt are gone
+      (`pf_gdn` back to 7 params, STEP_NANCHK fill and the post-run report
+      block deleted; −205 lines). Kept: `MAD_VERIFY` tensor-hash hook, the
+      decode-window nan_first/nan_freeze mechanism (valuable for future FWSP
+      requant debugging), nan_probe first-4-steps, empty-pick chain guard,
+      `MAD_SYNC`. Release build clean.
 - [ ] Remaining E2 work: non-sync (representative mode),
-      diagnostic-scaffolding reduction, MTP draft-acceptance follow-up
-      (GGUF MTP block is the 2026-12-04 original)
+      MTP draft-acceptance follow-up (GGUF MTP block is the 2026-12-04
+      original)
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
