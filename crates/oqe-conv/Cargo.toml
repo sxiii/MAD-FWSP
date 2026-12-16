@@ -11,11 +11,17 @@ path = "src/lib.rs"
 name = "oqe-check"
 path = "src/bin/oqe_check.rs"
 
+[[bin]]
+name = "gguf-dump"
+path = "src/bin/gguf_dump.rs"
+
 [dependencies]
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 memmap2 = "0.9"
+# Парсер GGUF из MAD-Engine (companion-проект). Путь можно переопределить
+# через [patch] в корневом Cargo.toml при переносе репо.
+gguf = { path = "../../../MAD-Engine/crates/gguf" }
 
 [dev-dependencies]
-# proptest для случайных строк
 proptest = "1"

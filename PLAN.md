@@ -157,6 +157,18 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 - [x] **Открыто: experts = 2-бит gs=64** (defaults в config, без override) —
       ключевой факт для конвертера; запись в DISCREPANCIES #6–8
 
+**Готово (часть 2, 2026-12-16):**
+- [x] Разведка MAD-Engine: GGUF-парсер подключён как path-зависимость,
+      бинарь `gguf-dump`; дамп целевой модели Qwen4 GGUF (912 тензоров)
+- [x] **Полная карта тензоров LFO→GGUF**: `docs/TENSOR_MAPPING.md`
+      (~870/912 механически; fusion/de-fusion точки найдены: hc down_inject
+      260=256+4, indexer 640=512+128, ssm_beta_alpha=a+b; 5 открытых вопросов
+      по коду MAD-Engine)
+- [x] Решение по n-gram: sidecar `per_layer_token_embd` + новый AQ4-тип
+      (вместо несовместимого IQ4_NL) — сохраняет pwrite-совместимость для FWSP
+- [x] Решение по трансформеру: affine-типы AQ2/AQ4/AQ8 в MAD-Engine
+      (bit-exact, без деградации кванта)
+
 **Осталось:**
 - [ ] `tools/convert_oqe/` — Python: mlx affine-quant safetensors → f16:
       `w = scale * code + bias` по группам 64; валидация non-finite.
