@@ -32,6 +32,24 @@ fn main() -> Result<()> {
     );
     let aq_count = m.tensors().iter().filter(|t| t.aq.is_some()).count();
     println!("AQ-тензоров с MFAQ-метаданными: {aq_count}");
+
+    // Режим генерации LFO-layout-таблицы для verify.rs движка.
+    if args.iter().any(|a| a == "--dump-layout") {
+        let mut out = String::new();
+        for t in m.tensors() {
+            out.push_str(&format!(
+                "        {:?} => ({:?}, &[{}]),\n",
+                t.name,
+                t.ty,
+                t.dims.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", ")
+            ));
+        }
+        let mut path2 = PathBuf::from(args.first().unwrap());
+        path2.set_extension("layout.rs");
+        std::fs::write(&path2, out)?;
+        println!("таблица Layout → {}", path2.display());
+        return Ok(());
+    }
     anyhow::ensure!(aq_count > 600, "ожидалось >600 AQ-тензоров");
 
     // 2) Выборки, покрывающие все (bits, group_size):

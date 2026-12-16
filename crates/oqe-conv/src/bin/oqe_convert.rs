@@ -387,7 +387,10 @@ fn parse_gguf(data: &[u8]) -> Result<(Vec<GgTensor>, u64)> {
 }
 
 fn verify(out_path: &Path, plan: &[PlanEntry], ctx: &Ctx) -> Result<()> {
-    let raw = std::fs::read(out_path)?;
+    // mmap, а не read: файл ~26 GB, в RAM копировать его нельзя.
+    let f = std::fs::File::open(out_path)?;
+    let mm = unsafe { memmap2::Mmap::map(&f)? };
+    let raw: &[u8] = &mm;
     let (tensors, data_start) = parse_gguf(&raw)?;
     let mut by_name: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for (i, t) in tensors.iter().enumerate() {
@@ -526,7 +529,55 @@ fn main() -> Result<()> {
         }
     }
 
-    write_gguf(
+    // MAD-FWSP E2 ч.3: PLE-параметры LFO в KV вместо базовых + глобальный
+    // масштаб n-gram таблицы.
+    let ple = "language_model.model.layers.1.ple.ple_embedding";
+    let mut kv_patch = Vec::new();
+    for (src, kvkey) in [
+        ("layer_multipliers", "qwen4exp.ple.layer_multipliers"),
+        ("ngram_heads_offsets", "qwen4exp.ple.head_offsets"),
+        ("ngram_heads_vocab_sizes", "qwen4exp.ple.head_vocab_sizes"),
+    ] {
+        let key = format!("{ple}.{src}");
+        let sh = ctx.shard_for(&key)?;
+        let raw = sh.tensor_bytes(&key)?;
+        anyhow::ensure!(
+            sh.header[&key].dtype == "I64",
+            "{key}: ожидаем I64, а вот {} ",
+            sh.header[&key].dtype
+        );
+        let vals: Vec<i64> = raw
+            .chunks_exact(8)
+            .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
+            .collect();
+        kv_patch.push(oqe_conv::gguf_write::KvPatch::I64Array(kvkey.into(), vals));
+    }
+    let wsc = format!("{ple}.ngram_embedding.weight_scale");
+    let wsc_raw = ctx.blob(&wsc)?;
+    let global_scale = oqe_conv::bf16_to_f64(u16::from_le_bytes(
+        wsc_raw[0..2].try_into().unwrap(),
+    )) as f32;
+    kv_patch.push(oqe_conv::gguf_write::KvPatch::F32(
+        "mad.ple.global_scale".into(),
+        global_scale,
+    ));
+    println!("  PLE KV: multipliers/offsets/vocab из чекпоинта, global_scale={global_scale}");
+
+    // Бандленная n-gram таблица: 128 шардов → плоские 160 003 584 строки × 80 B
+    // (AQ4 gs=32). Порядок = порядок шардов (map_row: head = row / 1_250_028).
+    // Данные НЕ копятся в RAM: запись стримом по 100 MB после main-прохода.
+    const NG_PARTS: u64 = 128;
+    const NG_ROWS: u64 = 1_250_028;
+    let ng_rows = NG_PARTS * NG_ROWS;
+    let ng_bytes = ng_rows * 80 + 32;
+    let ng_extra = Some((
+        "per_layer_token_embd.weight",
+        vec![128, ng_rows],
+        oqe_conv::gguf_write::AQ4,
+        ng_bytes,
+    ));
+
+    let ng_off = write_gguf(
         &out,
         ref_gguf.as_ref().unwrap().as_path(),
         &[
@@ -535,13 +586,54 @@ fn main() -> Result<()> {
             // переопределяем split-ключи эталона: наш файл — один шард
             ("split.count".into(), "1".into()),
             ("split.no".into(), "0".into()),
-            ("split.tensors.count".into(), tensors.len().to_string()),
+            ("split.tensors.count".into(), (tensors.len() + 1).to_string()),
         ],
+        &kv_patch,
         &tensors,
         32,
+        ng_extra,
     )?;
-    let total: u64 = tensors.iter().map(|t| t.data.len() as u64).sum();
-    println!("записано {} ({} GB) → {}", tensors.len(), total / 1_000_000_000, out.display());
+    let total: u64 = tensors.iter().map(|t| t.data.len() as u64).sum::<u64>() + ng_bytes;
+    println!("записано {} (+ n-gram) ({} GB) → {}", tensors.len() + 1, total / 1_000_000_000, out.display());
     println!("время: {:.1}s", t0.elapsed().as_secs_f32());
+
+    // Стрим n-gram таблицы по смещению из directory (пиковый RAM — буферы
+    // одного шарда: 80 + 10 + 10 MB плюс interleave-буфер 100 MB).
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut wf = std::fs::OpenOptions::new().write(true).open(&out)?;
+        wf.seek(SeekFrom::Start(ng_off))?;
+        wf.write_all(&aq_header(4, 32, 16, ng_rows))?;
+        let mut buf: Vec<u8> = Vec::with_capacity(NG_ROWS as usize * 80);
+        for p in 0..NG_PARTS {
+            let wk = format!("{ple}.ngram_embedding.shards.{p}.weight");
+            let sk = format!("{ple}.ngram_embedding.shards.{p}.scales");
+            let bk = format!("{ple}.ngram_embedding.shards.{p}.biases");
+            let (w, s, b) = (ctx.blob(&wk)?, ctx.blob(&sk)?, ctx.blob(&bk)?);
+            anyhow::ensure!(
+                w.len() as u64 == NG_ROWS * 64
+                    && s.len() as u64 == NG_ROWS * 8
+                    && b.len() as u64 == NG_ROWS * 8,
+                "n-gram шард {p}: неожиданные размеры {}/{}/{}",
+                w.len(),
+                s.len(),
+                b.len()
+            );
+            buf.clear();
+            for r in 0..NG_ROWS {
+                let (a, c) = ((r * 64) as usize, ((r + 1) * 64) as usize);
+                let (d, e) = ((r * 8) as usize, ((r + 1) * 8) as usize);
+                buf.extend_from_slice(&w[a..c]);
+                buf.extend_from_slice(&s[d..e]);
+                buf.extend_from_slice(&b[d..e]);
+            }
+            wf.write_all(&buf)?;
+            if (p + 1) % 32 == 0 {
+                println!("  n-gram: {}/128 шардов, {:.1}s", p + 1, t0.elapsed().as_secs_f32());
+            }
+        }
+        wf.flush()?;
+    }
+    println!("n-gram таблица: [128, {ng_rows}] AQ4 gs=32 ({} GB)", ng_bytes / 1_000_000_000);
     Ok(())
 }

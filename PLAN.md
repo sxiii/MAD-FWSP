@@ -251,9 +251,37 @@ FWSP spec.
   sidecar demands two shards with a fixed `[128, 160_003_584]` IQ4_NL/BF16
   table in shard 2
 
-- [ ] Remaining E2 work: LFO layout acceptance in `verify`/`Config`,
-      n-gram AQ4 sidecar + geometry adaptation (`ngram.rs`, PLE gather),
-      smoke load, then smoke vs oracle
+**Done (part 3, 2026-12-16) — LFO layout acceptance + bundled n-gram table:**
+- [x] Row-lookup semantics pinned from the Ada sources: LFO `Map_Row` =
+      `global = mixed % size + offset; head = global / 1_250_028; local =
+      global % 1_250_028` — identical to the engine's PLE formula, and
+      128 × 1_250_028 = 160_003_584 = engine `ROWS`; so the flat table is
+      just the 128 shards concatenated, no lookup adaptation needed
+      (the "geometry mismatch" fear was unfounded)
+- [x] `weight_scale` re-checked: **1.0** (the earlier 1.875 was a float16
+      misread of BF16 0x3F80 in a throwaway probe); `Config.ple_global_scale`
+      plumbed anyway (KV `mad.ple.global_scale`, default 1.0) and applied
+      after AQ decode in gather/`embedding()`
+- [x] Converter: KV patcher (`patch_kv`: replaces `qwen4exp.ple.
+      layer_multipliers/head_offsets/head_vocab_sizes` with LFO values from
+      the checkpoint, appends the global-scale key; string arrays walked);
+      n-gram table `per_layer_token_embd.weight` [128, 160_003_584] AQ4
+      gs=32 **streamed** to the file tail (peak RAM = one shard, not 12 GB);
+      `--verify` now mmaps instead of reading 26 GB
+- [x] Engine: `Layout::MadLfo` + generated 911-entry tensor contract +
+      census (AQ8 480 / F32 294 / AQ2 120 / AQ4 16 / F16 1); `verify::check`
+      dispatches on `general.file_type`; `ngram::select` accepts the
+      single-shard bundled table; AQ4 row decode (80 B) in PLE gather
+- [x] Bugs fixed: `read_kv_str` didn't advance past the string body;
+      GGUF header `n_tensors` didn't count the streamed directory entry;
+      engine MFAQ extent check double-counted the 32-byte header
+      (masked before by trailing tensors, fatal when the table ends at EOF)
+- [x] **Smoke load passes**: `amd-engine info` → profile
+      "LittleFluffyOwl-58B MAD-AQ", ngram bundled AQ4 80 B/row 11.92 GiB,
+      912 tensors, config read (40 trunk / 256 experts / vocab 248320)
+
+- [ ] Remaining E2 work: GPU serve smoke (AQ kernels execute for the first
+      time), then smoke vs oracle
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
