@@ -624,6 +624,10 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       `Table.owned`, mlock-поток пропускает owned-таблицы. Проверено через
       `amd-engine info`: "ngram replacement AQ4, 80 bytes per row".
       В `run-lfo-test.sh`: `PLEGG=1` — serve из зеркала;
+      **живой смоук PASSED 2026-12-16**: "ngram replacement AQ4" + "owned
+      plegg mirror, no mlock needed", 5/5 промптов связно, декод
+      146–147 tok/s, ответы идентичны прогону с bundled-таблицей при
+      temperature 0 (зеркало поведенчески байто-верно);
 - [x] **Hot-reload без рестарта** (vendor `mad-fwsp-aq` a1c7f52):
       `POST /admin/ple-reload {"rows":[...]}` — jobs-цикл перечитывает
       указанные 80B-строки из sidecar в owned-таблицу (bounds-checked

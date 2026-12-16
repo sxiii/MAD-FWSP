@@ -628,6 +628,10 @@ FWSP spec.
       flag, the mlock thread skips owned tables. Verified via
       `amd-engine info`: "ngram replacement AQ4, 80 bytes per row".
       `run-lfo-test.sh`: `PLEGG=1` serves from the mirror;
+      **live smoke PASSED 2026-12-16**: "ngram replacement AQ4" + "owned
+      plegg mirror, no mlock needed", 5/5 prompts coherent, decode
+      146–147 tok/s, answers identical to the bundled-table run at
+      temperature 0 (mirror is behaviorally byte-faithful);
 - [x] **Hot reload without restart** (vendor `mad-fwsp-aq` a1c7f52):
       `POST /admin/ple-reload {"rows":[...]}` — the jobs loop re-reads the
       listed 80 B rows from the sidecar into the owned table (bounds-checked
