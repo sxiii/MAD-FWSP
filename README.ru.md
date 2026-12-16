@@ -84,3 +84,86 @@ fwsp canary compare --prompts p.txt --base base.json   # проверка дре
 Артефакты модели: `~/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf` (26.4 GB,
 pristine) + `LFO-58B-MAD.plegg` (12.8 GB зеркало, побайтово сверено против
 GGUF: 160 003 584/160 003 584 строк).
+## Тестирование движка и FWSP
+
+Предусловия: свободная видеокарта (≥15 GiB VRAM — сначала останови прод на
+:18090) и журнал FWSP вне `/tmp` (tmpfs — летучий).
+
+**Ручной запуск сервера** (ленивая загрузка на первом запросе, ~5 с):
+
+```bash
+HC_PLAIN=1 ./vendor/MAD-Engine/target/release/amd-engine-server \
+  --model ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf \
+  --ngram ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg \
+  --fwsp dry-run --fwsp-journal logs/manual.fwsp.jsonl \
+  --port 18093 --ctx 65536
+```
+
+**Эндпоинты для проверки:**
+
+```bash
+curl -s localhost:18093/health                      # {"status":"ok","loaded":true,...}
+curl -s localhost:18093/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Скажи одно слово: привет"}],"max_tokens":64}'
+curl -s localhost:18093/fwsp/status                 # счётчики applied/pending/reverted
+curl -s 'localhost:18093/fwsp/journal/tail?n=10'    # последние записи журнала
+curl -s -X POST localhost:18093/fwsp/revert -d '{}'          # откатить всё применённое
+curl -s -X POST localhost:18093/fwsp/revert -d '{"turn_id":"<id>"}'
+```
+
+**Проверки безопасности FWSP** (~2 мин): `--fwsp apply` + `FWSP_AUTO_APPLY=0`
+должны давать `kill_switch:true` / `effective_mode:"dry-run"` в `/fwsp/status`;
+`--fwsp` без `--ngram` выходит с кодом 2; `/fwsp/*` отвечает 404 без `--fwsp`;
+журнал переживает `kill -9` и рестарт.
+
+**Автоматические харнессы:**
+
+```bash
+~/ai-models/MAD-FWSP/debug-lfo-chat.sh       # быстрый 2-прогонный зонд (normal + --spec 0, MAD_VERIFY)
+DURATION_MIN=360 ~/ai-models/MAD-FWSP/run-soak-24h.sh   # 6-часовой релизный гейт (v1.0)
+# ночной прогон на медленные утечки: DURATION_MIN=1440
+```
+
+**Офлайн CLI FWSP** (GPU не нужен):
+
+```bash
+./target/release/fwsp ple-turn ~/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg --tokens "10,255,30"
+./target/release/fwsp list <журнал>          # ходы журнала
+./target/release/fwsp audit <журнал>         # целостность журнала
+./target/release/fwsp revert <файл> --turn <id>
+```
+
+## Использование с Goose (OpenAI-совместимый API)
+
+Vendored-сервер отдаёт `POST /v1/chat/completions` (со стримом и без, `tools`
+принимаются, без авторизации по API-ключу). Живой инференс проверен
+2026-12-16: HTTP 200, ~145–164 tok/s и ~60 мс TTFT на RX 7900 XTX.
+
+**Можно ли юзать с Goose уже сейчас?** Технически да — но это pre-release,
+учти:
+
+- Сервер должен запускаться с `HC_PLAIN=1` (fused AQ-кернелы — TODO).
+- 6-часовой soak (гейт v1.0) ещё не пройден — жди шероховатостей.
+- Tool calling эндпоинтом принимается, но **для LFO-58B не проверен**; Goose
+  активно использует tool calling, поэтому при странном поведении отключи
+  расширения или ограничь Goose чат-режимом.
+
+Направь встроенный OpenAI-провайдер Goose на сервер (сверено с
+[goose-docs.ai](https://goose-docs.ai/docs/getting-started/providers)):
+
+1. Запусти сервер как выше (порт 18093).
+2. Экспортируй переменные окружения и запусти Goose:
+
+   ```sh
+   export OPENAI_HOST=http://127.0.0.1:18093
+   export OPENAI_API_KEY=dummy        # поле обязательно для Goose; сервер его игнорирует
+   export GOOSE_PROVIDER=openai
+   export GOOSE_MODEL=LittleFluffyOwl-58B   # любое имя; сервер эхо-возвращает его
+   goose
+   ```
+
+   `OPENAI_BASE_PATH` по умолчанию `v1/chat/completions` — совпадает с этим
+   сервером, не задавай. Те же значения можно сохранить через `goose configure`
+   → OpenAI (Host URL) или в goose Desktop: Settings → Models → Configure
+   providers. Важно: API-ключи, положенные прямо в `config.yaml`, Goose
+   игнорирует — используй env-переменные или `goose configure`.
