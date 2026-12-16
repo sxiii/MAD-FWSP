@@ -96,23 +96,25 @@
 
 ## 2. Этапы
 
-### Этап 0 — Разведка и верификация снапшота (0.5–1 день)
+### Этап 0 — Разведка и верификация снапшота (0.5–1 день) ✅ ВЫПОЛНЕН 2026-12-16
 
 **Делаем:**
-- [ ] Зафиксировать коммит HF-репо (`e65c478` из README-security как стартовая точка),
-      скачать `git clone` снапшота в `refs/littlefluffyowl-58B/` (weights — отдельно).
-- [ ] Скачать чекпоинты: основной (~27 GB), `AuxModel/` (0.6B + 0.8B).
-- [ ] Инвентаризация safetensors: имена тензоров, dtype, shapes, квант-метаданные
-      (`bits`, `group_size`, `scales`/`biases`), `oq_imatrix_report.json`,
-      `config.json` (`moe_*`, `mtp`, `ple` параметры), `aux-config.json`.
-- [ ] **Сверить реальный layout с ATOMICTUNING.md** (512 B строка, U32 × 128,
-      BF16 × 16 scales/biases, group_size=64, little-endian). Расхождения —
-      в `docs/DISCREPANCIES.md`, это блокирующий артефакт этапа.
-- [ ] Прочитать `LittleFluffyOwl_Engine/src/littlefluffyowl_ngram_rw.{adb,ads}`,
-      `littlefluffyowl_aux_nudge*`, `littlefluffyowl_cluster_nudge*`,
-      `littlefluffyowl_knowledge_nudge*` — extract точной семантики (что где
-      читается/пишется, когда reload, что такое journal).
-- [ ] Решить: vision-часть в снапшоте рабочая? Если сырая — зафиксировать «text-only v1».
+- [x] Зафиксировать коммит HF-репо → снапшот `d952141` в `refs/littlefluffyowl-58B/`
+- [x] Скачать чекпоинты: основной (~27 GB), `AuxModel/` (0.6B + 0.8B) —
+      в фоне через `hf download` → `.downloads/lfo58b/` (лог:
+      `.downloads/lfo58b_download.log`)
+- [x] Инвентаризация safetensors → `docs/CHECKPOINT_MANIFEST.md` +
+      `docs/CHECKPOINT_MANIFEST_raw.json` (3260 тензоров, 27.265 GB, format=mlx)
+- [x] **Сверить реальный layout** → расхождений нет; уточнения в
+      `docs/DISCREPANCIES.md` (два nudge-таргета: n-gram 80 B/строка group 32;
+      AuxModel 512 B/строка group 64)
+- [x] Прочитать FWSP-модули: `ngramRw_*.py` (decode/encode/write_row/journal),
+      `littlefluffyowl_aux_nudge.ads` — семантика извлечена в манифесте
+- [x] Vision: bf16 vision_tower присутствует (0.89 GB); статус работоспособности —
+      зафиксировано **v1 text-only**, vision отложен
+- [ ] **Хвост:** дождаться завершения `hf download` и прогнать
+      `tools/inspect_st.py local .downloads/lfo58b` для финальной сверки
+      байтовых смещений (spot-check decode 3 строк, byte-exact round-trip)
 
 **Тест:** скрипт `tools/inspect_st.py` печатает manifest тензоров; ручной
 spot-check 3 строк эмбеддинга: decode → scale/bias → re-encode → byte-exact.

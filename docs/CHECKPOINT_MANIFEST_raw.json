@@ -1,0 +1,70 @@
+{
+  "tensors_total": 3260,
+  "categories": {
+    "ngram_biases": 128,
+    "ngram_scales": 128,
+    "ngram_weight": 128,
+    "embed/head": 9,
+    "transformer": 2451,
+    "mtp": 76,
+    "other": 337,
+    "global_scale": 1,
+    "ngram_meta": 2
+  },
+  "dtypes": {
+    "BF16": 2381,
+    "U32": 876,
+    "I64": 3
+  },
+  "bytes_by_category_GB": {
+    "ngram_biases": 1.28,
+    "ngram_scales": 1.28,
+    "ngram_weight": 10.24,
+    "embed/head": 1.09,
+    "transformer": 12.0,
+    "mtp": 0.485,
+    "other": 0.889,
+    "global_scale": 0.0,
+    "ngram_meta": 0.0
+  },
+  "ngram_shapes": {
+    "biases": [
+      [
+        1250028,
+        4
+      ]
+    ],
+    "scales": [
+      [
+        1250028,
+        4
+      ]
+    ],
+    "weight": [
+      [
+        1250028,
+        16
+      ]
+    ],
+    "ngram_heads_offsets": [
+      [
+        16
+      ]
+    ],
+    "ngram_heads_vocab_sizes": [
+      [
+        16
+      ]
+    ]
+  },
+  "ngram_geometry": {
+    "row_count": 1250028,
+    "weight_words": 16,
+    "row_values": 128,
+    "groups_per_row": 4,
+    "group_size": 32,
+    "ngram_heads": 16,
+    "expected_bytes_per_row": 80,
+    "OK": true
+  }
+}

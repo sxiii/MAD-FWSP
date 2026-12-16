@@ -18,3 +18,5 @@ __pycache__/
 # данные
 *.log
 bench/results/
+# скачанные веса
+.downloads/
