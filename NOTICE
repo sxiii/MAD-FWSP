@@ -1,0 +1,72 @@
+MAD-FWSP — Notice / Уведомление
+=================================
+
+Copyright notice and attribution for the MAD-FWSP project (Rust port and
+tooling for LittleFluffyOwl-58B on MAD-Engine), prepared under the project
+step "E5 — License/attribution".
+
+1. Project code (this repository)
+---------------------------------
+All original code in this repository (`crates/*`, `tools/*`, shell scripts)
+is licensed under the MIT License — see LICENSE. The MIT choice is
+deliberate: it is compatible with the upstream MAD-Engine, which is itself
+MIT-licensed.
+
+MAD-Engine (vendored at `vendor/MAD-Engine`, patched copy on local branch
+`mad-fwsp-aq`, never pushed) is copyright its respective authors, MIT
+License. Patches in this project touch only the vendored copy; the upstream
+MAD-Engine repository is not modified.
+
+2. Model weights — LittleFluffyOwl-58B
+---------------------------------------
+Source: https://huggingface.co/albertstarfield/LittleFluffyOwl-58B
+License: Apache License 2.0 (inherited by the model author from the base
+model Qwen/Qwen4-35B-A3B, itself Apache-2.0).
+
+All converted weight artifacts produced by this project are derivative
+works of the upstream checkpoint and therefore fall under Apache-2.0 as
+well:
+
+  * LFO-58B-MAD.gguf        (26.4 GB, oQe/MLX affine-quant → MAD-LFO layout)
+  * LFO-58B-MAD.plegg       (12.8 GB PLE sidecar mirror, byte-exact rows)
+  * AuxModel/Qwen3-Embedding-0.6B-BF16.gguf  (aux embedder)
+  * AuxModel/Qwen3.5-0.8B-BF16.gguf          (aux draft/nudge model)
+
+SHA-256 fingerprints of the artifacts on this machine: see
+`docs/ARTIFACT_MANIFEST.json` (deterministic manifest, generator
+`lfo-manifest`).
+
+3. Third-party dependencies at runtime
+---------------------------------------
+  * llama.cpp (system package, e.g. AUR `llama.cpp-hip`) — MIT License,
+    used only as an external test/aux-serving binary; not linked into this
+    project's crates.
+  * transformers (Python, model-authoring reference only) — Apache-2.0;
+    consulted for architecture facts, no code copied into this repo
+    (project policy: Rust-only).
+
+4. Apache-2.0 compatibility notes
+----------------------------------
+Apache-2.0 (weights) and MIT (code) are both permissive and mutually
+compatible for redistribution. Apache-2.0 terms are preserved for the
+weights: the upstream model license text and copyright apply to the
+checkpoint and its derivatives; MIT terms apply to source code. The
+project does not mix license texts inside single files — weights remain
+binary derivatives governed by Apache-2.0, code remains MIT.
+
+===========================================================================
+
+Уведомление о правах (краткая русская версия)
+
+1. Код проекта — MIT (см. LICENSE). Vendored MAD-Engine — MIT его
+   авторов; патчи живут только в копии vendor/MAD-Engine (ветка
+   mad-fwsp-aq, без пуша).
+2. Веса LittleFluffyOwl-58B — Apache-2.0 (унаследовано от
+   Qwen/Qwen4-35B-A3B через albertstarfield/LittleFluffyOwl-58B). Все
+   конвертированные артефакты (GGUF, plegg, aux-модели) — производные
+   от чекпоинта и подпадают под Apache-2.0; SHA-256 — в
+   docs/ARTIFACT_MANIFEST.json.
+3. llama.cpp — внешний MIT-бинарь (только тесты/aux-сервинг), не
+   линкуется в крейты проекта.
+4. MIT и Apache-2.0 взаимно совместимы для редистрибуции; лицензии не
+   смешиваются внутри файлов: веса — Apache-2.0, код — MIT.
