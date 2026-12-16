@@ -4,7 +4,7 @@
 |---|---|---|
 | **README** | [README.md](README.md) | [README.ru.md](README.ru.md) |
 | **Plan** | 📍 this file | [PLAN.ru.md](PLAN.ru.md) |
-| **Docs** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 summaries inside each page |
+| **Docs** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | [FWSP](docs/FWSP.ru.md) · [Architecture](docs/ARCHITECTURE.ru.md) |
 
 > Porting **LittleFluffyOwl-58B** (albertstarfield/LittleFluffyOwl-58B, HF)
 > onto **MAD-Engine** for **AMD Radeon RX 7900 XTX (gfx1100) / Garuda Linux**,
@@ -854,9 +854,10 @@ FWSP spec.
       blocking tasks. Live smoke on :18093 (production :18090 untouched).
 - [x] Artifact manifest: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
       (+`.md`), deterministic (verified byte-identical re-run).
-- [x] Documentation (2026-12-16): `README.md` (+ `.ru`) updated with doc
-      links; `docs/FWSP.md` (user spec, EN + RU summary);
-      `docs/ARCHITECTURE.md` (layers/crates/formats, EN + RU summary).
+- [x] Documentation (2026-12-16; bilingual split 2026-12-17): `README.md`
+      (+ `.ru`) updated with doc links; `docs/FWSP.md` / `docs/FWSP.ru.md`
+      (user spec, EN / RU); `docs/ARCHITECTURE.md` /
+      `docs/ARCHITECTURE.ru.md` (layers/crates/formats, EN / RU).
 - [x] License/attribution (2026-12-16): `NOTICE` (EN+RU) — weights
       Apache-2.0 (inherited via LittleFluffyOwl-58B ← Qwen4-35B-A3B),
       code MIT; `LICENSE` added (MIT, weights carve-out noted).

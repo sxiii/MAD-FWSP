@@ -9,7 +9,7 @@ Programming, aka *bounded packed-weight nudging / atomic tuning*).
 |---|---|---|
 | **README** | 📍 you are here | [читать по-русски](README.ru.md) |
 | **Plan** | [PLAN.md](PLAN.md) | [PLAN.ru.md](PLAN.ru.md) |
-| **Docs** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 summaries inside each page |
+| **Docs** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | [FWSP](docs/FWSP.ru.md) · [Architecture](docs/ARCHITECTURE.ru.md) |
 
 ## How this project came to life
 

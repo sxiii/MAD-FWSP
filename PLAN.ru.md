@@ -4,7 +4,7 @@
 |---|---|---|
 | **README** | [README.md](README.md) | [README.ru.md](README.ru.md) |
 | **План** | [PLAN.md](PLAN.md) | 📍 этот файл |
-| **Доки** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | 🇷🇺 саммари внутри каждой страницы |
+| **Доки** | [FWSP spec](docs/FWSP.md) · [Architecture](docs/ARCHITECTURE.md) · [NOTICE](NOTICE) | [FWSP](docs/FWSP.ru.md) · [Architecture](docs/ARCHITECTURE.ru.md) |
 
 > Портирование модели **LittleFluffyOwl-58B** (albertstarfield/LittleFluffyOwl-58B, HF)
 > на **MAD-Engine** для **AMD Radeon RX 7900 XTX (gfx1100) / Garuda Linux**,
@@ -859,9 +859,11 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 - [x] Манифест артефактов: `lfo-manifest` → `docs/ARTIFACT_MANIFEST.json`
       (+`.md`), детерминирован (повторный прогон побайтово идентичен —
       проверено).
-- [x] Документация (2026-12-16): `README.md` (+ `.ru`) обновлены ссылками
-      на доки; `docs/FWSP.md` (пользовательская спека, EN + RU-сводка);
-      `docs/ARCHITECTURE.md` (слои/крейты/форматы, EN + RU-сводка).
+- [x] Документация (2026-12-16; двуязычный сплит 2026-12-17): `README.md`
+      (+ `.ru`) обновлены ссылками на доки; `docs/FWSP.md` /
+      `docs/FWSP.ru.md` (пользовательская спека, EN / RU);
+      `docs/ARCHITECTURE.md` / `docs/ARCHITECTURE.ru.md`
+      (слои/крейты/форматы, EN / RU).
 - [x] License/attribution (2026-12-16): `NOTICE` (EN+RU) — веса
       Apache-2.0 (наследство LittleFluffyOwl-58B ← Qwen4-35B-A3B),
       код MIT; добавлен `LICENSE` (MIT, вынос весов отмечен).

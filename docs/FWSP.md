@@ -4,130 +4,120 @@
 |---|---|---|
 | **README** | [README.md](../README.md) | [README.ru.md](../README.ru.md) |
 | **Plan** | [PLAN.md](../PLAN.md) | [PLAN.ru.md](../PLAN.ru.md) |
-| **Docs** | [FWSP spec](FWSP.md) 📍 · [Architecture](ARCHITECTURE.md) · [NOTICE](../NOTICE) | 🇷🇺 саммари внутри каждой страницы |
+| **Docs** | [FWSP spec](FWSP.md) 📍 · [Architecture](ARCHITECTURE.md) · [NOTICE](../NOTICE) | [FWSP](FWSP.ru.md) · [Architecture](ARCHITECTURE.ru.md) |
 
-FWSP — это пользовательская спека механизма **bounded packed-weight
-nudging** из [LittleFluffyOwl-58B](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B)
-(«atomic tuning»), портированная в этот проект 1:1 на Rust
+FWSP is the user spec of the **bounded packed-weight nudging** mechanism
+from [LittleFluffyOwl-58B](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B)
+(«atomic tuning»), ported 1:1 to Rust in this project
 (crate [`fwsp-core`](../crates/fwsp-core)).
 
-## Что это и чем НЕ является
+## What it is — and what it is NOT
 
-- **Есть:** ограниченный, обратимый nudge выбранных строк packed-таблицы
-  (PLE/n-gram) на уровне байтов диска. Только повтор-связанный bounded
+- **It is:** a bounded, reversible nudge of selected rows of the packed
+  table (PLE/n-gram) at the disk-byte level. Only repeat-linked bounded
   n-gram bias.
-- **Нет:** fine-tuning, loss, градиенты, backprop, оптимизатор, ретрейнинг.
-  Нет гарантии, что `blend` всегда overcoming квантизацию («no-change» /
-  saturation — нормальны). Нет семантического верификатора истинности.
-  Full cluster/expert learning осознанно не реализован.
+- **It is not:** fine-tuning, loss, gradients, backprop, optimizer,
+  retraining. There is no guarantee that `blend` always overcomes the
+  quantization («no-change» / saturation are normal). There is no
+  semantic truth verifier. Full cluster/expert learning is deliberately
+  not implemented.
 
-## Математика строки (oQe / MLX affine-quant, gs=64)
+## Row mathematics (oQe / MLX affine-quant, gs=64)
 
-Строка 80 B: `[codes 64 B][scales 8×BF16][biases 8×BF16]`; код 4-bit,
-8 кодов на U32 (low nibble first).
+A row is 80 B: `[codes 64 B][scales 8×BF16][biases 8×BF16]`; 4-bit codes,
+8 codes per U32 (low nibble first).
 
 ```
-value = scale * q + bias          (на группу из 64 значений)
+value = scale * q + bias          (per group of 64 values)
 q'    = clamp(round_even((v − bias) / scale), 0, 15)
 ```
 
-Инварианты, перенесённые дословно из спеки:
+Invariants carried over verbatim from the spec:
 
-- `scale == 0` → строка отклоняется (round-trip невозможен);
-- обязательный pre-check `Encode(Decode(W)) == W` (round-even,
-  `roundTiesToEven`); отказ round-trip → строка пропускается;
-- не-конечные scales/biases → отказ;
-- отрицательные scale законны; переполнение → clamp;
-- переписывается **только** weight-блок (512 B); scales/biases
-  оригинальные сохраняются побайтово.
+- `scale == 0` → the row is rejected (round-trip impossible);
+- mandatory pre-check `Encode(Decode(W)) == W` (round-even,
+  `roundTiesToEven`); round-trip failure → the row is skipped;
+- non-finite scales/biases → rejection;
+- negative scales are legal; overflow → clamp;
+- **only** the weight block (512 B) is rewritten; the original
+  scales/biases are preserved byte-for-byte.
 
-Операции (crate `fwsp-core`, модуль `nudge`):
+Operations (crate `fwsp-core`, module `nudge`):
 
-| Операция | Формула | Когда |
+| Operation | Formula | When |
 |---|---|---|
-| `blend` | `v' = (1−β)·target + β·donor` | обычный nudge |
-| `repel` | `v' = target + β·(target − donor)` | `loop_detected` (синтаксический) |
-| `values` | абсолютные v' из плана | результат `aux_nudge_turn` |
-| `fit` | re-fit на группу (отдельно, НЕ в auto-turn) | `Run_Turn_Fit` |
+| `blend` | `v' = (1−β)·target + β·donor` | regular nudge |
+| `repel` | `v' = target + β·(target − donor)` | `loop_detected` (syntactic) |
+| `values` | absolute v' from the plan | result of `aux_nudge_turn` |
+| `fit` | per-group re-fit (separate, NOT in auto-turn) | `Run_Turn_Fit` |
 
-## `aux_nudge_turn` (автономный ход)
+## `aux_nudge_turn` (autonomous turn)
 
-Контракт из `littlefluffyowl_aux_nudge.ads`, порт — `crates/fwsp-core/src/auxturn.rs`:
+Contract from `littlefluffyowl_aux_nudge.ads`, port —
+`crates/fwsp-core/src/auxturn.rs`:
 
-- `Max_Selected = 16` строк на ход; `Max_Sequence = 65536` токенов
-  (хвост обрезается);
-- позиции — равномерно распределённые `min(count, 16)`, первая = 1;
-- dedup first-wins; donor = среднее латентов **остальных** валидных строк
-  (нужно ≥2 валидных);
-- `blend = 0.02` по умолчанию; при `loop_detected` — `repel`;
-- латент 1024 float/строку (aux-эмбеддер `Qwen3-Embedding-0.6B`).
+- `Max_Selected = 16` rows per turn; `Max_Sequence = 65536` tokens
+  (the tail is trimmed);
+- positions — evenly spread `min(count, 16)`, the first = 1;
+- dedup first-wins; donor = mean of the latents of the **remaining**
+  valid rows (≥2 valid required);
+- `blend = 0.02` by default; on `loop_detected` — `repel`;
+- latent is 1024 floats per row (aux embedder `Qwen3-Embedding-0.6B`).
 
-## Серверный контур (vendored MAD-Engine)
+## Server side (vendored MAD-Engine)
 
-Сервер, запущенный с `--fwsp off|dry-run|apply --ngram <sidecar.plegg>`,
-поднимает control-plane FWSP (ветка `mad-fwsp-aq`, локально):
+A server started with `--fwsp off|dry-run|apply --ngram <sidecar.plegg>`
+brings up the FWSP control plane (branch `mad-fwsp-aq`, local):
 
 ```
-GET  /fwsp/status          # режим, kill-switch, сводка журнала
-GET  /fwsp/journal/tail?n  # последние n строк журнала
-POST /fwsp/revert          # {"turn_id": "..."} или {} — откат
+GET  /fwsp/status          # mode, kill-switch, journal summary
+GET  /fwsp/journal/tail?n  # last n journal lines
+POST /fwsp/revert          # {"turn_id": "..."} or {} — rollback
 ```
 
-`FWSP_AUTO_APPLY=0` понижает apply до dry-run. Реверт использует тот же
-fwsp-core (CORRUPT-refusal). После revert — `POST /admin/ple-reload` с
-вернувшимися `rows` (тело ответа), чтобы живая таблица совпала с диском.
+`FWSP_AUTO_APPLY=0` lowers apply to dry-run. Revert uses the same
+fwsp-core (CORRUPT-refusal). After a revert — `POST /admin/ple-reload`
+with the returned `rows` (response body) so the live table matches disk.
 
-## Безопасность записи
+## Write safety
 
-1. **Journal-first**: запись в journal (JSONL, `begin → write → finish`)
-   до изменения диска; краш посреди хода → журнал скажет, что не
-   завершено; malformed-строки карантинятся.
-2. **Dry-run по умолчанию**: `fwsp ple plan.json` ничего не пишет.
-3. **Kill-switch**: `FWSP_AUTO_APPLY=0` (уровень fwsp) и
-   `FWSP_NUDGE_APPLY=0` (уровень `run-aux-nudge.sh`) — apply
-   отменяется, процесс завершается штатно.
-4. **Revert**: `fwsp revert journal.jsonl` откатывает ходы по журналу.
-5. **Canary**: `fwsp canary snapshot|compare` — контрольные промпты
-   против living-сервера, дрейф виден до и после.
-6. **Hot-reload**: `POST /admin/ple-reload` на движке — подхват строк
-   без рестарта сервера. GGUF остаётся pristine; FWSP пишет только
-   в sidecar `*.plegg`.
+1. **Journal-first**: the journal (JSONL, `begin → write → finish`) is
+   written before the disk changes; a crash mid-turn → the journal says
+   it was not finished; malformed lines are quarantined.
+2. **Dry-run by default**: `fwsp ple plan.json` writes nothing.
+3. **Kill-switch**: `FWSP_AUTO_APPLY=0` (fwsp level) and
+   `FWSP_NUDGE_APPLY=0` (`run-aux-nudge.sh` level) — apply is cancelled,
+   the process exits cleanly.
+4. **Revert**: `fwsp revert journal.jsonl` rolls turns back from the
+   journal.
+5. **Canary**: `fwsp canary snapshot|compare` — control prompts against
+   the living server; drift is visible before and after.
+6. **Hot-reload**: `POST /admin/ple-reload` on the engine — rows are
+   picked up without a server restart. The GGUF stays pristine; FWSP
+   writes only to the `*.plegg` sidecar.
 
-## CLI (бин `fwsp`)
+## CLI (the `fwsp` binary)
 
 ```bash
 fwsp ple plan.json                     # dry-run nudge (blend|repel|values)
 fwsp ple-apply plan.json --journal j.jsonl
-fwsp ple-turn --tokens 1,2,3 --plegg p.plegg   # план из токенов + loopguard
-fwsp aux ...                           # aux-путь (+ fit)
-fwsp aux-turn ckpt --tokens ... --loop # ручной nudge-ход
-fwsp revert j.jsonl                    # откат
-fwsp list / audit                      # журнал
-fwsp canary snapshot|compare           # дрейф
+fwsp ple-turn --tokens 1,2,3 --plegg p.plegg   # plan from tokens + loopguard
+fwsp aux ...                           # aux path (+ fit)
+fwsp aux-turn ckpt --tokens ... --loop # manual nudge turn
+fwsp revert j.jsonl                    # rollback
+fwsp list / audit                      # journal
+fwsp canary snapshot|compare           # drift
 ```
 
-Оркестратор `run-aux-nudge.sh`: `ple-turn` → план → loopguard-метка →
-опциональный semgate (`GET`-гейт 0.92 на косинус эмбеддингов; exit 2 →
-регенерация плана с `--loop` force) → dry-run всегда → apply только при
-`--apply` и обоих kill-switch. «Ход чист» → exit 0 без записи.
+The `run-aux-nudge.sh` orchestrator: `ple-turn` → plan → loopguard mark →
+optional semgate (`GET` gate 0.92 on embedding cosine; exit 2 → plan
+regeneration with forced `--loop`) → dry-run always → apply only with
+`--apply` and both kill-switches. «Turn is clean» → exit 0 without a
+write.
 
-## Наблюдения из живых прогонов (спека, не баги)
+## Observations from live runs (spec, not bugs)
 
-- blend 0.02 на реальных данных часто даёт «unchanged» — квантизация
-  глотает малый сдвиг; это ожидаемое поведение спеки.
-- semgate 0.92 ловит near-verbatim повторы (identical → 0.99998);
-  «тот же текст + 2-символьный хвост» → ~0.89, ниже гейта.
-
----
-
-## Русская сводка
-
-FWSP — ограниченный обратимый nudge строк PLE-таблицы на уровне байтов
-диска (не fine-tuning). Математика: `value = scale·q + bias`,
-`q' = clamp(round_even((v−bias)/scale), 0, 15)`, gs=64, pre-check
-`Encode(Decode(W))=W`, `scale=0` — отказ, пишутся только weights.
-Авто-ход `aux_nudge_turn`: ≤16 строк, blend 0.02, repel при loop,
-donor = среднее остальных. Безопасность: journal-first, dry-run по
-умолчанию, двойной kill-switch (`FWSP_AUTO_APPLY=0`,
-`FWSP_NUDGE_APPLY=0`), revert по журналу, canary-промпты, hot-reload
-без рестарта; GGUF не трогается — только sidecar `*.plegg`.
+- blend 0.02 on real data often yields «unchanged» — the quantization
+  swallows a small shift; this is the spec's expected behaviour.
+- semgate 0.92 catches near-verbatim repeats (identical → 0.99998);
+  «same text + 2-character tail» → ~0.89, below the gate.
