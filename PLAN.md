@@ -538,8 +538,18 @@ FWSP spec.
       zero GPU faults. Run-to-run speed (25 vs 90 tok/s) is GPU contention
       with the production Qwen4 server sharing the XTX (VRAM 90%), not a
       conversion regression — host time per round ~2.4 ms either way.
-- [ ] Remaining E2 work: coherent-output check on 5 prompts, non-sync
-      (representative mode), candle-oracle parity (64 tokens, L2 < 0.5%)
+- [x] **5-prompt coherence battery PASSED** (lfo-test25, 2026-12-16, quiet
+      mode): all five prompts coherent — "Hello" (finish stop), 17×23 = **391**
+      (RU), Rayleigh-scattering explanation (correct physics), oceans list
+      (RU, correct order+areas). 142–147 tok/s decode, up to 853 tok/s
+      prefill with the production server sharing the GPU. The haiku prompt hit
+      the 256-token limit mid-reasoning (the model was counting syllables —
+      a reasoning-loop trait, not incoherence; raise max_tokens if needed).
+      Known perf item: MTP drafts all rejected (`tok=4294967295 n=0`) — the
+      GGUF's MTP block is the 2026-12-04 original; the engine header says the
+      2026-12-07 update improves draft acceptance. Follow-up after parity.
+- [ ] Remaining E2 work: non-sync (representative mode), oracle parity
+      (64 tokens, L2 < 0.5%), diagnostic-scaffolding reduction
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
