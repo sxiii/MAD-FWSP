@@ -11,6 +11,10 @@ use serde_json::{json, Value};
 pub enum Transform {
     /// 1:1 (rename; при необходимости транспонирование матрицы).
     Direct { transpose: bool },
+    /// -exp(x) по каждому элементу (A_log → ssm_a: ядро MAD-Engine считает
+    /// decay = exp(softplus(α + dt_bias)·ssm_a), референс — exp(-exp(A_log)·softplus(α+dt_bias)),
+    /// значит в GGUF должно лежать -exp(A_log); сырой A_log взрывает decay в e^15).
+    NegExp,
     /// Конкатенация N источников по строкам (в перечисленном порядке).
     FuseRows { sources: Vec<String> },
     /// Разрез одного источника по строкам на N целей.
@@ -118,8 +122,15 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
             quant: "aq8",
             dims: vec![2048, 64],
         });
+        // ssm_a — отдельной записью: трансформ -exp(A_log) (см. Transform::NegExp)
+        out.push(PlanEntry {
+            target: format!("blk.{i}.ssm_a"),
+            sources: vec![hf_layer(i, "linear_attn.A_log")],
+            transform: Transform::NegExp,
+            quant: "f32",
+            dims: vec![32usize],
+        });
         for (target, suffix, quant, dims) in [
-            ("ssm_a", "linear_attn.A_log", "f32", vec![32usize]),
             ("ssm_conv1d.weight", "linear_attn.conv1d.weight", "f32", vec![4, 8192]),
             ("ssm_dt.bias", "linear_attn.dt_bias", "f32", vec![32]),
             ("ssm_norm.weight", "linear_attn.norm.weight", "f32", vec![128]),
@@ -472,6 +483,7 @@ pub fn plan_json(entries: &[PlanEntry]) -> Value {
             "sources": e.sources,
             "transform": match &e.transform {
                 Transform::Direct { transpose } => json!({"kind": "direct", "transpose": transpose}),
+                Transform::NegExp => json!({"kind": "neg_exp"}),
                 Transform::FuseRows { .. } => json!({"kind": "fuse_rows"}),
                 Transform::Defuse { parts, .. } => json!({"kind": "defuse", "parts": parts}),
             },

@@ -163,6 +163,17 @@ fn bf16_bytes_to_f16(b: &[u8]) -> Vec<u8> {
 /// Сборка blob для записи плана.
 fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
     match &e.transform {
+        Transform::NegExp => {
+            // A_log → ssm_a = -exp(A_log) (конвенция ядра MAD-Engine, см. mapping.rs)
+            let raw = ctx.blob(&e.sources[0])?;
+            let f32b = bf16_bytes_to_f32(&raw);
+            let mut out = Vec::with_capacity(f32b.len());
+            for c in f32b.chunks(4) {
+                let x = f32::from_le_bytes(c.try_into().unwrap());
+                out.extend_from_slice(&(-x.exp()).to_le_bytes());
+            }
+            Ok(out)
+        }
         Transform::Direct { .. } => {
             match e.quant {
                 "aq2" | "aq4" | "aq8" => Ok(ctx.aq_blob(&e.sources[0])?.0),
