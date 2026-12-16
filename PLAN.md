@@ -449,10 +449,27 @@ FWSP spec.
       `104..110` for layer-0 pipeline checkpoints: mixed / inj0 / qkvz /
       conv-out / delta-out / state / gdn-out; vendor cb5f774). ktrace19
       will say which stage of layer-0 GDN first holds a NaN.
-- [ ] Remaining E2 work: root-cause the prefill layer-0 GDN poison (ktrace19
-      pipeline checkpoints), then GPU serve smoke, non-sync (representative
-      mode), coherent-output check + candle-oracle parity (64 tokens,
-      L2 < 0.5%)
+- [x] **ktrace19: poison localized inside layer-0 GDN** (2026-12-16): the
+      pipeline checkpoints say `mixed:ok | inj0:ok | qkvz:ok | qkv:ok |
+      delta_o@20608 | state@16384 | gdn_out:ok` — the delta rule poisons the
+      state at **token 5, value head j=1, row 0** (o idx 20608 = token 5
+      elem 128; state idx 16384 = `j*16384 + r*128 + i`, same head/row),
+      and res goes NaN at token 5 through the deferred combine. Two
+      loose ends: (1) `gdn_out:ok` despite NaN/Inf in `o` is contradictory
+      (pack16 does NOT mask NaN, gnorm propagates it) — needs value-level
+      evidence; (2) the only unscanned delta input was `s.ba`. A CPU probe
+      (`dump_gdn`, crates/gguf example) of `blk.0.ssm_a` shows **many heads
+      have positive `a`** (j=1: a=4.875, j=9: a=5.47, j=0: a=4.06), so
+      `decay = exp(softplus(ba32+dtb)·a)` can exceed 1 → geometric state
+      growth → inf at token 5, then `inf−inf → NaN` at token 6. Whether the
+      reference clamps the decay differently (sign convention) is the key
+      question; the dynamic `ba32` gate values decide it. ktrace20 adds
+      value dumps (ba rows 0..16, o/state/y/out/res token 5) + a `ba`
+      scan (slot 47) to settle both.
+- [ ] Remaining E2 work: root-cause the GDN state poison (ktrace20 value
+      dumps), verify the decay formula vs the reference, then GPU serve
+      smoke, non-sync (representative mode), coherent-output check +
+      candle-oracle parity (64 tokens, L2 < 0.5%)
 
 **Doing:**
 - [ ] `*.plegg` sidecar loader: mmap, resident-fraction, LRU cache of hot
