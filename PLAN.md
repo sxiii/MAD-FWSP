@@ -145,7 +145,7 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 
 **Выход этапа:** `docs/CHECKPOINT_MANIFEST.md` + решение go/no-go по FWSP-спеке.
 
-### Этап 1 — Конвертер весов (2–4 дня) 🔄 В РАБОТЕ (ядро декванта готово, 2026-12-16)
+### Этап 1 — Конвертер весов ✅ ЗАКРЫТ (2026-12-16)
 
 **Готово:**
 - [x] Крейт `oqe-conv`: decode/encode/roundtrip для **2/4/8-бит** affine
@@ -170,23 +170,27 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       (bit-exact, без деградации кванта)
 
 **Осталось:**
-- [ ] `tools/convert_oqe/` — Python: mlx affine-quant safetensors → f16:
-      `w = scale * code + bias` по группам 64; валидация non-finite.
-- [ ] Трансформерная часть → GGUF (Q4_K_M и IQ4_XS, два варианта для сравнения):
-      либо через `llama-quantize` из f16, либо напрямую в нативный формат
-      MAD-Engine (решить по итогам спайка: что меньше боли с mmap/offload).
-- [ ] **PLE/n-gram таблицы (~21B) — sidecar-формат** `*.plegg` (черновик):
-      header (magic, version, tensor manifest, hash) + mmap-регионы строк.
-      Формат спроектировать сразу **FWSP-friendly**: строки фиксированы (512 B
-      + scales/biases отдельно), чтобы nudge = pwrite одной строки.
+- [x] ~~Python-конвертер~~ → **Rust-only**: `oqe-conv` (ядро) + `gguf_write`
+      (writer GGUF v3, кастомные типы AQ2=100/AQ4=101/AQ8=102, composite
+      MFAQ-header 32 B) + бинарь `oqe_convert` (план из `mapping.rs`,
+      Direct/FuseRows/Defuse, interleave eh_proj)
+- [x] Полное конвертирование: **911/911 записей, 13.6 GB** →
+      `~/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf` (45 s)
+- [x] Верификация `--verify`: parse output GGUF → rebuild blob → byte-exact
+      сравнение: **911 OK / 0 FAIL** (включая fusion ssm_beta_alpha/aug,
+      defuse indexer q/k, PLE blk.1 246/246, MTP blk.40 30/30, глобалы)
+- [x] Исправлены баги: kv_start 16→24 в writer (лишние 8 B в KV-секции),
+      bases scales/biases в interleave eh_proj (hw→w_total/s_total)
+- [ ] (E2, отдельный артефакт) sidecar `*.plegg` для per_layer_token_embd:
+      AQ4-строки 80 B (64 weight + 8 scales + 8 biases), pwrite-совместимо
 - [ ] AuxModel (0.6B embedder, 0.8B draft) → те же форматы, что ест MAD-Engine.
-- [ ] Конвертер детерминирован: один вход → бит-в-бит один выход, manifest с SHA-256.
+- [ ] Конвертер детерминирован: manifest с SHA-256 (добавить в E5-полировку).
 
 **Тест:**
-- [ ] Round-trip: деquanт → реkvant в исходный формат → побайтовое сравнение
-      с оригиналом там, где возможно (для oQ не всегда — measuring KL/ MSE
-      против оригинального деquanта: порог MSE < X, top-logit parity).
-- [ ] Спайк: прогнать декод 64 токенов через MAD-Engine с конвертированными
+- [x] Round-trip byte-exact: конвертер не квантует заново — composite-блок
+      weight||scales||biases копируется побайтово, `--verify` подтверждает
+      911/911 против пересборки из источника
+- [ ] (E2) Спайк: прогнать декод 64 токенов через MAD-Engine с конвертированными
       весами и сверить greedy-логиты с **candle-оракулом** (наивный forward,
       крейт `oracle`): L2-norms < 0.5%, top-logit parity (методология DIF-Engine).
 

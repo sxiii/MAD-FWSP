@@ -18,6 +18,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
+pub mod gguf_write;
 pub mod mapping;
 
 pub type StHeader = BTreeMap<String, StEntry>;
