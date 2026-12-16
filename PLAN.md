@@ -466,9 +466,28 @@ FWSP spec.
       question; the dynamic `ba32` gate values decide it. ktrace20 adds
       value dumps (ba rows 0..16, o/state/y/out/res token 5) + a `ba`
       scan (slot 47) to settle both.
-- [ ] Remaining E2 work: root-cause the GDN state poison (ktrace20 value
-      dumps), verify the decay formula vs the reference, then GPU serve
-      smoke, non-sync (representative mode), coherent-output check +
+- [x] **ROOT CAUSE #2 found and fixed: converter stored raw `A_log` as
+      `ssm_a`** (ktrace19→21 value dumps, 2026-12-16, MAD-FWSP 7700c36).
+      The dumps proved the mechanism: `ba[t][33]` (head-1 alpha logits) hit
+      3.4–4.5 on tokens 0–3 while `ssm_a[1] = +4.875`, so the kernel's
+      `decay = exp(softplus(α+dt_bias)·ssm_a)` reached e^15 per token — the
+      GDN state grew geometrically, overflowed f32 at token 5 (inf), then
+      `inf−inf → NaN` (state@16384 = head j=1 row 0, `out[t5]` all-NaN via
+      the out gemm, res poisoned through the deferred combine). The
+      reference (qwen3_next, same GDN): `g = -exp(A_log)·softplus(a+dt_bias)`
+      — decay is always ≤ 1, which requires `ssm_a = -exp(A_log)`; the Qwen4
+      production GGUF confirms (all-negative `ssm_a`, e.g. -58.119). Our
+      `oqe-conv` mapping copied the raw bf16 `A_log`. Fixes: `Transform::NegExp`
+      in the converter plan + `oqe_patch_ssm_a` in-place patcher; the existing
+      GGUF is patched (30 GDN tensors = 3-of-4 layers; blk.0 values now
+      byte-identical to the Qwen4 production ones, e.g. -58.119427).
+      Note: the ktrace20 dump run also exposed a scan-vs-dump paradox
+      (`ba:ok`/`gdn_out:ok` while dumps showed NaN) — likely scan reads landing
+      before small gemms' writes are visible; the dumps themselves were
+      definitive, and the scaffolding stays for one confirmation run.
+- [ ] Remaining E2 work: confirmation run (ktrace22 — expect
+      "residual clean through all 40 layers" + coherent first tokens), then
+      non-sync (representative mode), coherent-output check on 5 prompts +
       candle-oracle parity (64 tokens, L2 < 0.5%)
 
 **Doing:**
