@@ -859,7 +859,10 @@ FWSP spec.
       MIT ↔ Apache-2.0 mutually compatible for redistribution.
 
 **Final test:** full regression run (all stages), 24h server soak with
-periodic FWSP turns.
+periodic FWSP turns. Soak harness ready: `run-soak-24h.sh` (vendored server
+`--fwsp dry-run` on :18093, periodic health/status/chat/ple-turn, hourly RSS
+log, prod-port guard). **Run pending**: `tmux new -s soak -d ./run-soak-24h.sh`
+(background processes do not survive agent shell calls — run in tmux).
 
 ---
 
