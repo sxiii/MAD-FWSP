@@ -1,0 +1,21 @@
+[package]
+name = "oqe-conv"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+name = "oqe_conv"
+path = "src/lib.rs"
+
+[[bin]]
+name = "oqe-check"
+path = "src/bin/oqe_check.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+memmap2 = "0.9"
+
+[dev-dependencies]
+# proptest для случайных строк
+proptest = "1"

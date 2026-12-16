@@ -145,9 +145,19 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
 
 **Выход этапа:** `docs/CHECKPOINT_MANIFEST.md` + решение go/no-go по FWSP-спеке.
 
-### Этап 1 — Конвертер весов (2–4 дня)
+### Этап 1 — Конвертер весов (2–4 дня) 🔄 В РАБОТЕ (ядро декванта готово, 2026-12-16)
 
-**Делаем:**
+**Готово:**
+- [x] Крейт `oqe-conv`: decode/encode/roundtrip для **2/4/8-бит** affine
+      (nibble low-first, `value = scale·q + bias`), bf16 утилиты, mmap-шарды
+      с корректным data-base, спеки из config (override + defaults)
+- [x] Тесты: 5/5 (юнит + proptest roundtrip на 2/4/8 битах)
+- [x] `oqe-check` на реальном чекпоинте: 6 категорий × 200 строк —
+      **1200/1200 round-trip byte-exact**, статистики правдоподобны
+- [x] **Открыто: experts = 2-бит gs=64** (defaults в config, без override) —
+      ключевой факт для конвертера; запись в DISCREPANCIES #6–8
+
+**Осталось:**
 - [ ] `tools/convert_oqe/` — Python: mlx affine-quant safetensors → f16:
       `w = scale * code + bias` по группам 64; валидация non-finite.
 - [ ] Трансформерная часть → GGUF (Q4_K_M и IQ4_XS, два варианта для сравнения):
