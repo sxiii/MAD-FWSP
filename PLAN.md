@@ -688,8 +688,27 @@ FWSP spec.
       Known conservative behavior: scattered token edits collapse the
       shingle signature and are NOT detected (accepted false-negative;
       contiguous repeats all caught). 7 unit tests.
-- [ ] Bring both AuxModels up in MAD-Engine/Vulkan: Qwen3-Embedding-0.6B
-      (route-2 embedder, semantic), Qwen3.5-0.8B (draft/head=101).
+- [x] **aux adapter — disk-only nudge of AuxModel embed tables**
+      (2026-12-16, commit `ec7f5b4`): per ATOMICTUNING the automatic
+      `aux_nudge_turn` is byte-level surgery on the safetensors checkpoints
+      on disk — the models do NOT need to run. `aux.rs`: header parser →
+      3-section `apply::Target` (weight U32 [vocab,128] 512 B/row, scales/
+      biases BF16 [vocab,16] 32 B, gs=64 = `lfo_spec()`), journal-first
+      apply/revert/audit shared with E3; CLI `fwsp aux|aux-apply|aux-probe`.
+      Weights fetched from HF (refs/ held 134-byte LFS pointers) →
+      `~/ai-models/LFO-58B-MAD/AuxModel/`. Verified: probe 256/256
+      precheck OK on both real checkpoints (embedder 151669 rows,
+      Qwen3.5-0.8B 248320 rows); live cycle on a scratch copy: apply
+      2 rows (repel 0.02 correctly "unchanged") → revert → sha256
+      identical to original, audit OK. 5 unit tests.
+- [ ] **E4b decision — how to RUN the AuxModels** (needed for the semantic
+      gate cosine-0.92 and the chat guard, not for nudges): MAD-Engine is
+      single-arch (`qwen4exp` only — "the one model this engine runs"), so
+      options: (1) port qwen3/qwen3_5 to MAD-Engine/Vulkan (days, GPU-fault
+      risk), (2) llama.cpp Vulkan (native qwen3 support; needs MLX→GGUF
+      conversion; separate engine), (3) defer — syntactic loopguard already
+      works without the embedder. User leaning: llama or another
+      purpose-built Vulkan engine for these two models specifically.
 - [ ] Port the `aux_nudge_turn` logic: end of turn → select ≤16 rows,
       `loop_detected` (loopguard output), `Donor_Target`, `Max_Sequence`
       — Rust port from the Ada sources.

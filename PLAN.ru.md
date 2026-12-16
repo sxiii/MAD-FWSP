@@ -684,8 +684,27 @@ spot-check 3 строк эмбеддинга: decode → scale/bias → re-encod
       поведение: разрозненные правки токенов обрушивают shingle-подпись и
       НЕ детектируются (принятый false-negative; все сплошные повторы
       ловятся). 7 юнит-тестов.
-- [ ] Поднять оба AuxModel в MAD-Engine/Vulkan: Qwen3-Embedding-0.6B
-      (route-2 embedder, semantic), Qwen3.5-0.8B (draft/head=101).
+- [x] **aux-адаптер — disk-only нудж embed-таблиц AuxModel**
+      (2026-12-16, коммит `ec7f5b4`): по ATOMICTUNING автоматический
+      `aux_nudge_turn` — это байтовая хирургия над safetensors-чекпоинтами
+      НА ДИСКЕ — запускать модели не нужно. `aux.rs`: парсер заголовка →
+      трёхсекционный `apply::Target` (weight U32 [vocab,128] 512 B/строка,
+      scales/biases BF16 [vocab,16] 32 B, gs=64 = `lfo_spec()`),
+      journal-first apply/revert/audit общие с E3; CLI
+      `fwsp aux|aux-apply|aux-probe`. Веса скачаны с HF (в refs лежали
+      LFS-указатели по 134 байта) → `~/ai-models/LFO-58B-MAD/AuxModel/`.
+      Проверено: probe 256/256 precheck OK на обоих реальных чекпоинтах
+      (embedder 151669 строк, Qwen3.5-0.8B 248320); живой цикл на scratch-
+      копии: apply 2 строк (repel 0.02 корректно "unchanged") → revert →
+      sha256 идентичен оригиналу, audit OK. 5 юнит-тестов.
+- [ ] **Решение E4b — КАК ЗАПУСКАТЬ AuxModels** (нужно для semantic-гейта
+      cosine-0.92 и chat-гарда, не для нуджей): MAD-Engine од/arch
+      (`qwen4exp` — "the one model this engine runs"), варианты:
+      (1) порт qwen3/qwen3_5 в MAD-Engine/Vulkan (дни, GPU-риск),
+      (2) llama.cpp Vulkan (нативная поддержка qwen3; нужен конверт
+      MLX→GGUF; отдельный движок), (3) отложить — синтаксический loopguard
+      уже работает без эмбеддера. Юзер склоняется: либо лама, либо другой
+      заточенный Vulkan-движок конкретно под эти две модели и эту карту.
 - [ ] Перенести логику `aux_nudge_turn`: конец хода → выборка ≤16 строк,
       `loop_detected` (выход loopguard), `Donor_Target`, `Max_Sequence`
       — Rust-порт по Ada-исходникам.
