@@ -284,7 +284,7 @@ fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
             } else {
                 0
             };
-            anyhow::ensure!(start + part_rows <= row_count, "{}: defuse范围", e.target);
+            anyhow::ensure!(start + part_rows <= row_count, "{}: defuse: rows out of range", e.target);
             let hw = row_words as usize * 4;
             let groups = row_values_groups(&d, spec, row_words)?;
             let srow = groups * 2;

@@ -48,7 +48,7 @@
   contradiction-check; отдельный явный режим `Run_Turn_Fit`
   (`Requantize_Row_With_Fit`: re-fit `bias=min`, `scale=(max-min)/15` на группу).
 - Scope (по автору, намеренно): **не** fine-tuning, не «обучение на истине»;
-  bounded bias на повторяющееся поведение;永 никогда не будет кластер-
+  bounded bias на повторяющееся поведение; никогда не будет кластер-
   learning/тренировки.
 
 ### 0.3 Почему MAD-Engine
