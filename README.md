@@ -14,12 +14,11 @@ Programming, aka *bounded packed-weight nudging / atomic tuning*).
 ## How this project came to life
 
 Whenever I see a smart and interesting idea I immediately want to follow it,
-and I found this concept of FWSP (Forward Weight-Space Programming) and
-immediately realized its potential. Surfing the web I also found the
-LittleFluffyOwl HF repo, where the author explained not only why FWSP is a
-good idea but also his motivation for developing this project. I'll quote his
-motivation text a little, as it's important — you can read the original and
-the rest [here](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B/blob/main/Motivation.md):
+and I found this concept of FWSP and immediately realized its potential. 
+Surfing the web I also found the LittleFluffyOwl HF repo, where the author 
+explained not only why FWSP is a good idea but also his motivation for developing 
+this project. I'll quote his motivation text a little, as it's important — you can 
+read the original and the rest [here](https://huggingface.co/albertstarfield/LittleFluffyOwl-58B/blob/main/Motivation.md):
 
 >> **Why this project exists**
 >>
