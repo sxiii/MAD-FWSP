@@ -65,7 +65,17 @@ import json,sys
 print(json.dumps({"messages":[{"role":"user","content":sys.argv[1]}],"max_tokens":int(sys.argv[2]),"temperature":0}))' "$PROMPT" "$MAX_TOKENS")" \
     >"$1"
     python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["choices"][0]["message"]; print((m.get("content") or "")+(m.get("reasoning_content") or ""))' "$1" >"$1.txt"
+    local cn
+    cn=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["usage"]["prompt_tokens_details"]["cached_tokens"])' "$1" 2>/dev/null || echo "?")
+    log "[probe] $(basename "$1"): cached_tokens=$cn"
 }
+
+# КРИТИЧНО: движок держит состояние последовательностей (KV+чекпоинты+PLE-conv)
+# и повторный одинаковый запрос проигрывает префикс из кэша (usage.cache_n>0) —
+# генерация идёт по СТАРОМУ нетронутому состоянию. Каждый замер обязан быть
+# на свежем движке: POST /unload освобождает состояние, следующий chat
+# грузит модель заново (gather из живой таблицы — уже запатченной).
+unload() { curl -s -m 180 -X POST "$URL/unload" >/dev/null; }
 
 log "== baseline"
 gen "$D/base.json"
@@ -84,6 +94,7 @@ for S in $SCALES; do
         -d "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(json.dumps({"rows":[o["row"] for o in p["ops"]]}))' "$D/plan-$S.json")")"
     log "[probe] ple-reload($S): $RV"
     case "$RV" in *'"ok":true'*) ;; *) log "FAIL: reload не прошёл — зонд бессмысленен"; exit 1;; esac
+    unload                       # свежее состояние: генерация НЕ по кэшу префикса
     gen "$D/step-$S.json"
     if cmp -s "$D/base.json.txt" "$D/step-$S.json.txt"; then
         log "[probe] scale=$S: вывод ИДЕНТИЧЕН baseline"
@@ -92,7 +103,7 @@ for S in $SCALES; do
         diff <(head -c 400 "$D/base.json.txt") <(head -c 400 "$D/step-$S.json.txt") | head -8 || true
         [[ -z "$FIRST_DIFF" ]] && FIRST_DIFF="$S"
     fi
-    # откат шага: /fwsp/revert (оригинальные байты из журнала) + reload
+    # откат шага: /fwsp/revert (оригинальные байты из журнала) + reload в живую
     RV2="$(curl -s -m 60 -X POST "$URL/fwsp/revert" -H 'Content-Type: application/json' -d '{}')"
     ROWS="$(python3 -c 'import json,sys; print(json.dumps({"rows": json.load(sys.stdin).get("rows", [])}))' <<< "$RV2")"
     curl -s -m 60 -X POST "$URL/admin/ple-reload" -H 'Content-Type: application/json' -d "$ROWS" >/dev/null

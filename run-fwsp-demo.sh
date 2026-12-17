@@ -137,6 +137,12 @@ SHA_AP=$(sha256sum "$D/sandbox.plegg" | cut -d' ' -f1)
 RV=$(curl -s -m 30 -X POST "$URL/admin/ple-reload" -H 'Content-Type: application/json' \
     -d "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(json.dumps({"rows":[o["row"] for o in p["ops"]]}))' "$D/plan.json")")
 case "$RV" in *'"ok":true'*) log "ple-reload: $RV";; *) log "FAIL: ple-reload: $RV"; exit 1;; esac
+# КРИТИЧНО: движок держит состояние последовательностей и повторный одинаковый
+# запрос проигрывает префикс из кэша (usage.cached_tokens>0) — генерация шла бы
+# по СТАРОМУ состоянию. /unload освобождает его; ФАЗA C грузит модель заново и
+# gather-ит уже запатченную таблицу.
+log "unload: сброс состояния движка (иначе Фаза C пошла бы из KV-кэша)"
+curl -s -m 180 -X POST "$URL/unload" >/dev/null
 
 # ФАЗА C: та же батарея ПОСЛЕ
 log "== ФАЗА C: генерации ПОСЛЕ nudge"
@@ -154,8 +160,10 @@ log "loop-кейс №$WORST: ДО=$WORST_REP, ПОСЛЕ=$WORST_AFTER"
 log " excerpt ДО:   $(head -c 220 "$D/text-a-$WORST.txt")"
 log " excerpt ПОСЛЕ: $(head -c 220 "$D/text-c-$WORST.txt")"
 
-# Гейт: canary не должен задеться
+# Гейт: canary не должен задеться (свежее состояние — те же промпты, что в
+# canary baseline, иначе compare сравнит кэш с кэшем)
 log "== Гейт: canary compare"
+curl -s -m 180 -X POST "$URL/unload" >/dev/null
 if "$FWSP" canary compare --url "$URL" --prompts "$CANARY_PROMPTS" --base "$D/canary-base.json" >"$D/canary-cmp.out" 2>&1; then
     log "canary: дрейфа нет — nudge не возмутил контрольные промпты"
 else
