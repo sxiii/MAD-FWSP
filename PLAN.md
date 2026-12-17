@@ -1026,5 +1026,12 @@ not modified.
         new `fwsp-core::plemap` module — a verbatim port of the engine's
         `model::ple::rows` (PLE config from the GGUF) — and a `--model
         <gguf>` flag for `ple-turn` that targets the rows the engine
-        actually gathers (tail-first, ≤16). Legacy token-id mode kept for
+        actually gathers (≤16). Legacy token-id mode kept for
         old harnesses. 38 tests green incl. real-GGUF config check.
+      - Row-placement fix (2026-12-17, demo #2): engine-targeted tail-first
+        still produced byte-identical output — 16 rows = one token position,
+        and the tail is where the text had already ENDED (finish=stop/EOS),
+        while the loop lived mid-text. Fix: `--loop` now targets the
+        repeated n-gram region (`plemap::loop_positions` — 2nd+ occurrences
+        of repeated token windows; round-robin across heads via
+        `plemap::select_rows`); non-loop stays tail-first. 40 tests green.

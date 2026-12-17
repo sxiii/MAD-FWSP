@@ -258,8 +258,13 @@ fn main() -> Result<()> {
                     .collect())
             };
             // Выбор строк: --model <gguf> — отображение PLE движка
-            // (plemap: хеш пары/тройки токенов → 16 строк на позицию; берём
-            // tail-first — луп живёт в хвосте контекста, дедуп, ≤ MAX_SELECTED).
+            // (plemap: хеш пары/тройки токенов → 16 строк на позицию).
+            //   --loop: позиции повторённых n-gram-окон («территория лупа»,
+            //     2-е и последующие вхождения), round-robin по heads —
+            //     tail-first не берём: хвост = конец текста, луп живёт в
+            //     середине (демо №2 2026-12-17: 16 ops по хвосту → вывод
+            //     побайтово идентичен).
+            //   без --loop: tail-first по хвосту контекста.
             // Без флага — легаси «id токена = номер строки»: такие строки
             // декодер не собирает (таблица — хеш n-gram-контекстов), nudge
             // мимо; см. docs модуля plemap.
@@ -268,17 +273,16 @@ fn main() -> Result<()> {
                     let pcfg = fwsp_core::plemap::PleCfg::from_gguf(std::path::Path::new(&mp))
                         .context("--model: PLE-конфиг")?;
                     let per_pos = fwsp_core::plemap::rows_for_sequence(&pcfg, &token_ids);
-                    let mut sel: Vec<u64> = Vec::new();
-                    'outer: for arr in per_pos.iter().rev() {
-                        for &r in arr.iter() {
-                            if !sel.contains(&r) {
-                                sel.push(r);
-                                if sel.len() >= fwsp_core::auxturn::MAX_SELECTED {
-                                    break 'outer;
-                                }
-                            }
-                        }
-                    }
+                    let positions = if loop_detected {
+                        fwsp_core::plemap::loop_positions(&token_ids, 4)
+                    } else {
+                        Vec::new()
+                    };
+                    let sel = fwsp_core::plemap::select_rows(
+                        &per_pos,
+                        &positions,
+                        fwsp_core::auxturn::MAX_SELECTED,
+                    );
                     let mut rows_sel: Vec<u32> = Vec::new();
                     let mut skipped: Vec<(u32, String)> = Vec::new();
                     for r in sel {

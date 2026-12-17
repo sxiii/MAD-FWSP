@@ -104,6 +104,86 @@ pub fn rows_for_sequence(cfg: &PleCfg, toks: &[u32]) -> Vec<[u64; N_HEADS]> {
         .collect()
 }
 
+/// Позиции токенов, принадлежащих 2-му и более вхождениям повторённых
+/// n-gram-окон (окно = `n` токенов, скользящее). Это «территория лупа»:
+/// здесь контекст повторяется, и именно эти позиции собирают строки,
+/// которые тянут генерацию по кругу. Первый обход окна «не помечаем» —
+/// он ещё не повтор.
+///
+/// Зачем: tail-first брал строки самого хвоста последовательности —
+/// позицию, после которой текст уже закончился; луп при этом жил в
+/// середине (демо 2026-12-17 №2: 16 ops по хвосту → вывод идентичен).
+pub fn loop_positions(toks: &[u32], n: usize) -> Vec<usize> {
+    let n = n.max(2);
+    if toks.len() <= n {
+        return Vec::new();
+    }
+    let mut seen: Vec<(u64, u64)> = Vec::new(); // (hash окна, первая позиция)
+    let mut hits: Vec<usize> = Vec::new();
+    for p in 0..=toks.len() - n {
+        let h = fnv(&toks[p..p + n]);
+        match seen.iter().find(|(k, _)| *k == h) {
+            Some(&(_, first)) => {
+                let _ = first;
+                for q in p..p + n {
+                    if !hits.contains(&q) {
+                        hits.push(q);
+                    }
+                }
+            }
+            None => seen.push((h, p as u64)),
+        }
+    }
+    hits
+}
+
+fn fnv(xs: &[u32]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &x in xs {
+        h ^= x as u64;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    h
+}
+
+/// Выбор ≤ `cap` строк для loop-режима: round-robin по головам
+/// (head-major) среди `positions` — каждая строка = один head одной
+/// позиции; покрываем несколько позиций лупа, а не один head всех
+/// позиций. Пустой список позиций → fallback: tail-first по всем
+/// позициям (старая эвристика).
+pub fn select_rows(
+    per_pos: &[[u64; N_HEADS]],
+    positions: &[usize],
+    cap: usize,
+) -> Vec<u64> {
+    let mut sel: Vec<u64> = Vec::new();
+    if positions.is_empty() {
+        'outer: for arr in per_pos.iter().rev() {
+            for &r in arr.iter() {
+                if !sel.contains(&r) {
+                    sel.push(r);
+                    if sel.len() >= cap {
+                        break 'outer;
+                    }
+                }
+            }
+        }
+        return sel;
+    }
+    'outer: for head in 0..N_HEADS {
+        for &p in positions.iter().rev() {
+            let r = per_pos[p][head];
+            if !sel.contains(&r) {
+                sel.push(r);
+                if sel.len() >= cap {
+                    break 'outer;
+                }
+            }
+        }
+    }
+    sel
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +203,42 @@ mod tests {
                 .try_into()
                 .unwrap(),
         }
+    }
+
+    #[test]
+    fn loop_positions_marks_repeats_only() {
+        // "a b c d e f" затем повтор: 2-е вхождение помечено, 1-е — нет.
+        let toks: Vec<u32> = vec![1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 7];
+        let hits = loop_positions(&toks, 4);
+        assert_eq!(hits, (6..12).collect::<Vec<_>>());
+        // без повторов — пусто
+        assert!(loop_positions(&[1, 2, 3, 4, 5, 6, 7, 8], 4).is_empty());
+        // короче окна — пусто
+        assert!(loop_positions(&[9, 9], 4).is_empty());
+    }
+
+    #[test]
+    fn select_rows_round_robin_and_fallback() {
+        let cfg = fake_cfg();
+        let per_pos = rows_for_sequence(&cfg, &[1, 2, 3, 4, 5, 6]);
+        // round-robin: первые cap строк — разные позиции при одном head…
+        let sel = select_rows(&per_pos, &[1, 3], 4);
+        assert_eq!(sel.len(), 4);
+        let heads: Vec<usize> = sel
+            .iter()
+            .map(|&r| {
+                per_pos
+                    .iter()
+                    .position(|a| a.contains(&r))
+                    .expect("строка из per_pos")
+            })
+            .collect();
+        // позиции чередуются: [3,1,3,1] (rev-порядок позиций)
+        assert_eq!(heads, vec![3, 1, 3, 1]);
+        // пустой список позиций → tail-first fallback
+        let fb = select_rows(&per_pos, &[], 16);
+        assert_eq!(fb.len(), 16);
+        assert_eq!(&fb[..16], &per_pos[per_pos.len() - 1]);
     }
 
     #[test]

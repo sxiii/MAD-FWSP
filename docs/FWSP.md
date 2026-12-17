@@ -114,10 +114,14 @@ fwsp canary snapshot|compare           # drift
 does: the plegg table is a hash table of n-gram contexts (bigram/trigram
 of the token and its two predecessors), not a table indexed by token id.
 With `--model`, `ple-turn` reads the PLE config from the GGUF and targets
-the rows the decoder actually gathers for the given token sequence
-(tail-first, up to 16 rows). Without the flag it falls back to the legacy
-token-id-as-row mode, which nudges rows unrelated to the context — kept
-only for backward compatibility with old harnesses.
+the rows the decoder actually gathers for the given token sequence (up to
+16 rows). Row placement depends on the mode: with `--loop` it targets the
+repeated n-gram region — positions of 2nd+ occurrences of repeated
+token windows, round-robin across heads (the loop lives mid-text; the
+tail is just where the text ended); without `--loop`, tail-first along
+the context. Without the flag it falls back to the legacy token-id-as-row
+mode, which nudges rows unrelated to the context — kept only for backward
+compatibility with old harnesses.
 
 The `run-aux-nudge.sh` orchestrator: `ple-turn` → plan → loopguard mark →
 optional semgate (`GET` gate 0.92 on embedding cosine; exit 2 → plan
