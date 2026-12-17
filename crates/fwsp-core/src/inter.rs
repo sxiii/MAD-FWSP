@@ -10,7 +10,7 @@
 use crate::apply::{Outcome, MAX_SELECTED};
 use crate::journal::{Journal, Record, Scope};
 use crate::nudge;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use oqe_conv::QuantSpec;
 use plegg::{Sidecar, HEADER_BYTES};
 use std::fs::OpenOptions;
@@ -73,12 +73,6 @@ pub fn pack_row(words: &[u32], scales: &[u16], biases: &[u16]) -> Vec<u8> {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Result<Vec<u8>> {
-    (0..s.len() / 2)
-        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).context("hex"))
-        .collect()
 }
 
 /// Nudge одной plegg-строки: старая строка → новые байты (или Err(Skip)).

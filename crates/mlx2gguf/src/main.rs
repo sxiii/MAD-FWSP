@@ -73,10 +73,6 @@ impl Kv {
         self.raw(key, VT_U32);
         self.buf.extend_from_slice(&val.to_le_bytes());
     }
-    fn i32(&mut self, key: &str, val: i32) {
-        self.raw(key, VT_I32);
-        self.buf.extend_from_slice(&val.to_le_bytes());
-    }
     fn f32(&mut self, key: &str, val: f32) {
         self.raw(key, VT_F32);
         self.buf.extend_from_slice(&val.to_le_bytes());
@@ -388,7 +384,7 @@ fn convert_qwen35(
             tensors.push(Tensor { name: format!("{b}.attn_gate.weight"), dims, ty: TY_BF16, data });
             // conv1d BF16 [conv_dim, kernel, 1]: HF-раскладка idx=c*kernel+k
             // байтово совпадает с GGML ne=[kernel, conv_dim] — копия как есть
-            let (dims, data) = bf16_to_f32_tensor(shard, &format!("{l}.linear_attn.conv1d.weight"))?;
+            let (_dims, data) = bf16_to_f32_tensor(shard, &format!("{l}.linear_attn.conv1d.weight"))?;
             let dims = vec![conv_kernel as u64, conv_dim as u64];
             tensors.push(Tensor { name: format!("{b}.ssm_conv1d.weight"), dims, ty: TY_F32, data });
             // dt_bias BF16 [n_v] → ssm_dt.bias F32 (file_type 24: 1D = F32)
@@ -589,7 +585,6 @@ fn main() -> Result<()> {
     let ctx = ctx_override.unwrap_or(ji(&cfg, "max_position_embeddings")?);
     let vocab = ji(&cfg, "vocab_size")?;
     let q_out = n_head * head_dim;
-    let kv_out = n_kv * head_dim;
 
     eprintln!(
         "mlx2gguf: hidden={hidden} layers={layers} ff={ff} heads={n_head}/{n_kv} head_dim={head_dim} vocab={vocab} ctx={ctx}"

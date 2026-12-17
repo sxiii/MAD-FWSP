@@ -258,7 +258,7 @@ fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
                     anyhow::ensure!(sp.bits == spec.bits && sp.group_size == spec.group_size && rw == row_words, "{}: fusion несовместим", e.target);
                     row_count += rc;
                 }
-                let hw = d.len() - 32;
+                let _hw = d.len() - 32;
                 let wbytes = row_words as usize * 4 * rc as usize;
                 weights.extend_from_slice(&d[32..32 + wbytes]);
                 let rest = &d[32 + wbytes..];
@@ -306,7 +306,7 @@ fn build_blob(ctx: &Ctx, e: &PlanEntry) -> Result<Vec<u8>> {
     }
 }
 
-fn row_values_groups(d: &[u8], spec: QuantSpec, row_words: u32) -> Result<usize> {
+fn row_values_groups(_d: &[u8], spec: QuantSpec, row_words: u32) -> Result<usize> {
     let row_values = row_words as usize * (32 / spec.bits as usize);
     Ok(row_values / spec.group_size)
 }
@@ -544,22 +544,8 @@ impl<'a> Cur<'a> {
         let n = self.u64()?;
         Ok(String::from_utf8_lossy(self.take(n as usize)?.try_into()?).to_string())
     }
-    fn skip_value(&mut self) -> Result<()> {
-        let t = self.u32()?;
-        match t {
-            0 | 1 | 7 => { self.take(1)?; }
-            2 | 3 => { self.take(2)?; }
-            4 | 5 | 6 => { self.take(4)?; }
-            10 | 11 | 12 => { self.take(8)?; }
-            8 => { let n = self.u64()?; self.take(n as usize)?; }
-            9 => { let at = self.u32()?; let n = self.u64()?; for _ in 0..n { self.p0(at)?; } }
-            other => anyhow::bail!("verify: неизвестный тип KV {other}"),
-        }
-        Ok(())
-    }
     fn p0(&mut self, at: u32) -> Result<()> {
-        // вложенный array: тип сохранён во внешнем вызове skip_value;
-        // здесь at передаётся как тип элемента
+        // пропуск значения KV по типу; вложенный array: at — тип элемента
         let t = at;
         match t {
             0 | 1 | 7 => { self.take(1)?; }
@@ -576,8 +562,6 @@ impl<'a> Cur<'a> {
 
 struct GgTensor {
     name: String,
-    dims: Vec<u64>,
-    ty: u32,
     data_off: u64,
 }
 
@@ -605,14 +589,14 @@ fn parse_gguf(data: &[u8]) -> Result<(Vec<GgTensor>, u64)> {
     let mut out = Vec::with_capacity(n_tensors as usize);
     for _ in 0..n_tensors {
         let name = c.string()?;
+        // dims и ty не читаются, но байты съесть нужно — смещение данных от них зависит
         let nd = c.u32()?;
-        let mut dims = Vec::with_capacity(nd as usize);
         for _ in 0..nd {
-            dims.push(c.u64()?);
+            c.u64()?;
         }
-        let ty = c.u32()?;
+        c.u32()?;
         let off = c.u64()?;
-        out.push(GgTensor { name, dims, ty, data_off: off });
+        out.push(GgTensor { name, data_off: off });
     }
     let data_start = (c.p as u64).next_multiple_of(alignment);
     Ok((out, data_start))

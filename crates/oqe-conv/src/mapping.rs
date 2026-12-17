@@ -67,7 +67,7 @@ pub fn plan_layer(i: usize) -> Vec<PlanEntry> {
     let gdn = !full;
 
     // --- MoE ---
-    for (role, target, k_words, n, k) in [
+    for (role, target, _k_words, n, k) in [
         ("gate", "ffn_gate_exps", 128usize, 512usize, 2048usize),
         ("up", "ffn_up_exps", 128, 512, 2048),
         ("down", "ffn_down_exps", 32, 2048, 512),

@@ -14,7 +14,7 @@
 //!    ядра w16_aq/unit_aq и CPU deq_aq в MAD-Engine)
 //!GGUF dims при этом — ЛОГИЧЕСкие value-dims (dims[0] = k, внутреннее).
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -246,7 +246,7 @@ pub fn write_gguf(
     rf.read_exact(&mut n_t)?;
     let mut n_kv = [0u8; 8];
     rf.read_exact(&mut n_kv)?;
-    let n_tensors_old = u64::from_le_bytes(n_t);
+    let _n_tensors_old = u64::from_le_bytes(n_t);
     let n_kv_old = u64::from_le_bytes(n_kv);
     // skip old KV → позиция начала directory
     skip_kv_section(&mut rf, n_kv_old)?;
@@ -314,7 +314,7 @@ pub fn write_gguf(
         offsets.push(offset);
         offset += t.data.len();
     }
-    if let Some((name, dims, ty, len)) = &extra_tensor {
+    if let Some((name, dims, ty, _len)) = &extra_tensor {
         let mut nb = Vec::new();
         write_gguf_string(&mut nb, name);
         wf.write_all(&nb)?;

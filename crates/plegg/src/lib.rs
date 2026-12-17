@@ -10,7 +10,7 @@
 //! Загрузка: mmap + LRU-кэш раскодированных горячих строк; холодные
 //! строкe come со SSD через page cache (как expert-offload plumbing).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use memmap2::Mmap;
 use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
@@ -122,8 +122,9 @@ pub fn extract(gguf: &Path, out: &Path, chunk_mb: u64) -> Result<Header> {
     let map = &f.mmap;
     while off < region {
         let n = chunk.min(region - off) as usize;
-        // SAFETY: mmap GGUF — read-only вход, который никто не меняет.
-        let src = unsafe { map.get(start as usize + off as usize..start as usize + off as usize + n) }
+        // mmap GGUF — read-only вход, который никто не меняет; Mmap::get границы проверяет сам
+        let src = map
+            .get(start as usize + off as usize..start as usize + off as usize + n)
             .context("mmap-срез таблицы")?;
         dst.write_all(src)?;
         off += n as u64;
