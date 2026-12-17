@@ -1003,6 +1003,12 @@ not modified.
       clean shutdown (logs/soak-20261217-053506). Debug beacons removed from
       the vendored engine (vendor 84512ed) and the build is warning-free;
       bilingual docs + NOTICE in place. **All checkpoints green — v1.0.**
+      After v1.0 the engine line caught up with upstream releases: vendor
+      `master` merged engine 0.3.1 (`--stream-whole`, HUD charts, bench
+      endpoint) into the FWSP branch (merge 82e4b97, one conflict in
+      main.rs — kept both blocks), pushed to the `sxiii/MAD-Engine` fork;
+      the `mad-fwsp-aq` side branch is deleted (everything lives on
+      master), upstream Maggus407 untouched.
       - Soak harness fix (2026-12-17): the 400-min run was killed by the
         harness itself — a fixed `sleep 10` + immediate chat probe raced the
         startup (`select_plegg` reads the 12.8 GB sidecar into RAM; cold page

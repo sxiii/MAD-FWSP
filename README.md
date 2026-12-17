@@ -90,8 +90,8 @@ Details and acceptance criteria — [PLAN.md](PLAN.md).
 ## Vendored MAD-Engine
 
 MAD-Engine lives at [`vendor/MAD-Engine`](vendor/MAD-Engine) as a nested git
-repo (branch `mad-fwsp-aq` — pushed to the `sxiii/MAD-Engine` fork for
-backup, never merged into `master`) so engine-side patches are kept
+repo (engine 0.3.1 + FWSP patches on `master` of the `sxiii/MAD-Engine`
+fork; upstream untouched) so engine-side patches are kept
 separate from the original: AQ2/AQ4/AQ8 types in the gguf/quant crates, the
 MAD-LFO layout, `*.plegg` n-gram replacement (`--ngram *.plegg`), hot-reload
 endpoint `POST /admin/ple-reload`, and the E2 diagnostic history. The GGUF
