@@ -24,6 +24,10 @@
 #
 # Примечание: токены подаются списком id (--tokens). Подключение живого
 # токенизатора сервера — отдельный шаг (в PLAN), здесь контракт на входе.
+#
+# Адресация строк: по умолчанию engine-accurate (--model из $MODEL, дефолт
+# LFO-58B-MAD.gguf; PLE-hash по контексту токенов). MODEL="" → legacy
+# id-as-row (совместимость).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,6 +37,10 @@ SEMGATE="$HERE/target/release/semgate"
 TOKENS="" PLEGG="" BLEND="0.02" JOURNAL="" APPLY=0 SERVER_URL=""
 SEMGATE_SERVER="" SEMGATE_STATE="" TEXT_FILE="" LOOP_OVERRIDE=""
 CONTENT_TEXT="" CONTENT_FILE="" GATE=0 CANARY_PROMPTS="" CANARY_BASE=""
+# Engine-accurate PLE-адресация строк: --model <gguf> (пусто = legacy id-as-row).
+MODEL="${MODEL:-$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.gguf}"
+MODEL_ARG=()
+if [[ -n "$MODEL" && -f "$MODEL" ]]; then MODEL_ARG=(--model "$MODEL"); else MODEL=legacy; fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -77,7 +85,7 @@ trap 'rm -rf "$WORK"' EXIT
 PLAN="$WORK/plan.json"
 
 # --- 1) токен-гейт: loopguard внутри ple-turn ---
-PLE_ARGS=(ple-turn "$PLEGG" --tokens "$TOKENS" --blend "$BLEND")
+PLE_ARGS=(ple-turn "$PLEGG" --tokens "$TOKENS" --blend "$BLEND" "${MODEL_ARG[@]+"${MODEL_ARG[@]}"}")
 [[ -n "$LOOP_OVERRIDE" ]] && PLE_ARGS+=("$LOOP_OVERRIDE")
 "$FWSP" "${PLE_ARGS[@]}" > "$PLAN"
 
@@ -111,7 +119,7 @@ fi
 # --- 3) повтор: dry-run всегда, apply только явно ---
 if [[ "$SEM_REPEAT" == "true" && "$LOOP_DETECTED" != "true" ]]; then
   # семантический повтор без токен-loops — форсируем repel-план
-  "$FWSP" ple-turn "$PLEGG" --tokens "$TOKENS" --blend "$BLEND" --loop > "$PLAN"
+  "$FWSP" ple-turn "$PLEGG" --tokens "$TOKENS" --blend "$BLEND" --loop "${MODEL_ARG[@]+"${MODEL_ARG[@]}"}" > "$PLAN"
 fi
 
 echo "--- dry-run (fwsp ple) ---"

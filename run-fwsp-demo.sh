@@ -11,7 +11,8 @@
 #   2. canary baseline
 #   3. ФАЗА A: батарея loop-промптов → rep_rate ДО, выбираем худший
 #   4. ФАЗА B: tokenize худшего (промпт+генерация) → ple-turn --loop
-#      --blend 0.5 → ple-apply → ple-reload
+#      --blend 0.5 --model <gguf> (engine-accurate PLE-hash row targeting)
+#      → ple-apply → ple-reload
 #   5. ФАЗА C: та же батарея → rep_rate ПОСЛЕ; сравнение по промптам
 #   6. canary compare (гейт: контрольные промпты не задеты)
 #   7. /fwsp/revert {} → ple-reload → sha256 == исходный; cleanup
@@ -125,8 +126,8 @@ IDS=$(curl -s -m 30 -X POST "$URL/tokenize" -H 'Content-Type: application/json' 
     -d "$(python3 -c 'import json,sys; print(json.dumps({"content": sys.argv[1]}))' "$FULL_TEXT")" \
     | python3 -c 'import json,sys; print(",".join(map(str, json.load(sys.stdin)["tokens"])))')
 [[ -n "$IDS" ]] && log "tokenize: $(awk -F, '{print NF}' <<< "$IDS") токенов" || { log "FAIL: tokenize"; exit 1; }
-"$FWSP" ple-turn "$D/sandbox.plegg" --tokens "$IDS" --loop --blend 0.5 >"$D/plan.json" 2>"$D/plan.err" && {
-    PLAN_INFO=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print("selected=%d, loop_detected=%s, blend=%s" % (len(p.get("ops", [])), p["loop_detected"], p["blend"]))' "$D/plan.json")
+"$FWSP" ple-turn "$D/sandbox.plegg" --tokens "$IDS" --loop --blend 0.5 --model "$M" >"$D/plan.json" 2>"$D/plan.err" && {
+    PLAN_INFO=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); ops=p.get("ops", []); print("selected=%d, loop_detected=%s, blend=%s" % (len(ops), p["loop_detected"], (ops[0].get("blend") if ops else None)))' "$D/plan.json")
     log "plan: $PLAN_INFO"
 } || { log "FAIL: ple-turn: $(tail -2 "$D/plan.err")"; exit 1; }
 "$FWSP" ple-apply "$D/plan.json" --journal "$D/fwsp.jsonl" >"$D/apply.out" 2>&1 \

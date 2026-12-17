@@ -257,13 +257,64 @@ fn main() -> Result<()> {
                     .map(|v| v as f64)
                     .collect())
             };
-            let turn = fwsp_core::auxturn::plan_from_ids(
-                &decode,
-                row_count,
-                &token_ids,
-                loop_detected,
-                blend,
-            )?;
+            // Выбор строк: --model <gguf> — отображение PLE движка
+            // (plemap: хеш пары/тройки токенов → 16 строк на позицию; берём
+            // tail-first — луп живёт в хвосте контекста, дедуп, ≤ MAX_SELECTED).
+            // Без флага — легаси «id токена = номер строки»: такие строки
+            // декодер не собирает (таблица — хеш n-gram-контекстов), nudge
+            // мимо; см. docs модуля plemap.
+            let (rows_sel, skipped_sel): (Vec<u32>, Vec<(u32, String)>) =
+                if let Some(mp) = arg_opt(&args, "--model") {
+                    let pcfg = fwsp_core::plemap::PleCfg::from_gguf(std::path::Path::new(&mp))
+                        .context("--model: PLE-конфиг")?;
+                    let per_pos = fwsp_core::plemap::rows_for_sequence(&pcfg, &token_ids);
+                    let mut sel: Vec<u64> = Vec::new();
+                    'outer: for arr in per_pos.iter().rev() {
+                        for &r in arr.iter() {
+                            if !sel.contains(&r) {
+                                sel.push(r);
+                                if sel.len() >= fwsp_core::auxturn::MAX_SELECTED {
+                                    break 'outer;
+                                }
+                            }
+                        }
+                    }
+                    let mut rows_sel: Vec<u32> = Vec::new();
+                    let mut skipped: Vec<(u32, String)> = Vec::new();
+                    for r in sel {
+                        if (r as usize) < row_count {
+                            let r32 = r as u32;
+                            if !rows_sel.contains(&r32) {
+                                rows_sel.push(r32);
+                            }
+                        } else if skipped.len() < 16 {
+                            skipped.push((r as u32, format!("row >= row_count {row_count}")));
+                        }
+                    }
+                    (rows_sel, skipped)
+                } else {
+                    let ids: Vec<u32> = token_ids
+                        .iter()
+                        .copied()
+                        .take(fwsp_core::auxturn::MAX_SEQUENCE)
+                        .collect();
+                    let mut rows_sel: Vec<u32> = Vec::new();
+                    let mut skipped: Vec<(u32, String)> = Vec::new();
+                    for &p in &fwsp_core::auxturn::select_positions(ids.len()) {
+                        let id = ids[p];
+                        if (id as usize) < row_count {
+                            if !rows_sel.contains(&id) {
+                                rows_sel.push(id);
+                            }
+                        } else if skipped.len() < 16 {
+                            skipped.push((id, format!("id >= row_count {row_count}")));
+                        }
+                    }
+                    (rows_sel, skipped)
+                };
+            let mut turn =
+                fwsp_core::auxturn::plan_from_rows(&decode, &rows_sel, loop_detected, blend)?;
+            turn.skipped = skipped_sel;
             eprintln!(
                 "ple-turn: loop_detected={loop_detected}, selected={}, ops={}, blend={blend}, skipped={}",
                 turn.selected, turn.ops.len(), turn.skipped.len()

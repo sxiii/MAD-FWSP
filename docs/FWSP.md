@@ -102,12 +102,22 @@ with the returned `rows` (response body) so the live table matches disk.
 fwsp ple plan.json                     # dry-run nudge (blend|repel|values)
 fwsp ple-apply plan.json --journal j.jsonl
 fwsp ple-turn --tokens 1,2,3 --plegg p.plegg   # plan from tokens + loopguard
+fwsp ple-turn ... --model m.gguf       # engine-accurate row targeting
 fwsp aux ...                           # aux path (+ fit)
 fwsp aux-turn ckpt --tokens ... --loop # manual nudge turn
 fwsp revert j.jsonl                    # rollback
 fwsp list / audit                      # journal
 fwsp canary snapshot|compare           # drift
 ```
+
+`ple-turn --model <gguf>` addresses PLE rows the same way the engine
+does: the plegg table is a hash table of n-gram contexts (bigram/trigram
+of the token and its two predecessors), not a table indexed by token id.
+With `--model`, `ple-turn` reads the PLE config from the GGUF and targets
+the rows the decoder actually gathers for the given token sequence
+(tail-first, up to 16 rows). Without the flag it falls back to the legacy
+token-id-as-row mode, which nudges rows unrelated to the context — kept
+only for backward compatibility with old harnesses.
 
 The `run-aux-nudge.sh` orchestrator: `ple-turn` → plan → loopguard mark →
 optional semgate (`GET` gate 0.92 on embedding cosine; exit 2 → plan

@@ -97,36 +97,48 @@ pub fn plan_from_ids(
 ) -> Result<AuxTurn> {
     let ids: Vec<u32> = token_ids.iter().copied().take(MAX_SEQUENCE).collect();
     let positions = select_positions(ids.len());
-    let mut turn = AuxTurn {
-        ops: Vec::new(),
-        skipped: Vec::new(),
-        loop_detected,
-        blend,
-        selected: 0,
-    };
     // id → строки: фильтруем вне vocab, дедуп
     let mut rows: Vec<u32> = Vec::new();
+    let mut skipped: Vec<(u32, String)> = Vec::new();
     for &p in &positions {
         let id = ids[p];
         if (id as usize) < row_count {
             if !rows.contains(&id) {
                 rows.push(id);
             }
-        } else if turn.skipped.len() < 16 {
-            turn.skipped.push((id, format!("id >= row_count {row_count}")));
+        } else if skipped.len() < 16 {
+            skipped.push((id, format!("id >= row_count {row_count}")));
         }
     }
+    let mut turn = plan_from_rows(decode, &rows, loop_detected, blend)?;
+    turn.skipped = skipped;
+    Ok(turn)
+}
+
+/// Ход из готового списка строк: donor = mean остальных валидных латентов,
+/// values = repel (loop_detected) или blend. Ход без nudge, если строк < 2
+/// (донору нужны ДРУГИЕ строки, Valid >= 2).
+pub fn plan_from_rows(
+    decode: &dyn Fn(u32) -> Result<Vec<f64>>,
+    rows: &[u32],
+    loop_detected: bool,
+    blend: f64,
+) -> Result<AuxTurn> {
+    let mut turn = AuxTurn {
+        ops: Vec::new(),
+        skipped: Vec::new(),
+        loop_detected,
+        blend,
+        selected: rows.len(),
+    };
     if rows.len() < 2 {
-        // донору нужны ДРУГИЕ строки (Valid >= 2) — ход без nudge
-        turn.selected = rows.len();
         return Ok(turn);
     }
     let mut table: Vec<Vec<f64>> = Vec::with_capacity(rows.len());
-    for &id in &rows {
+    for &id in rows {
         let lat = decode(id).with_context(|| format!("decode строки {id}"))?;
         table.push(lat);
     }
-    turn.selected = rows.len();
     for (i, &id) in rows.iter().enumerate() {
         let donor = donor_target(&table, i)
             .context("donor_target: валидные latents")?;

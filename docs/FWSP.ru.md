@@ -99,12 +99,22 @@ fwsp-core (CORRUPT-refusal). После revert — `POST /admin/ple-reload` с
 fwsp ple plan.json                     # dry-run nudge (blend|repel|values)
 fwsp ple-apply plan.json --journal j.jsonl
 fwsp ple-turn --tokens 1,2,3 --plegg p.plegg   # план из токенов + loopguard
+fwsp ple-turn ... --model m.gguf       # engine-accurate row targeting
 fwsp aux ...                           # aux-путь (+ fit)
 fwsp aux-turn ckpt --tokens ... --loop # ручной nudge-ход
 fwsp revert j.jsonl                    # откат
 fwsp list / audit                      # журнал
 fwsp canary snapshot|compare           # дрейф
 ```
+
+`ple-turn --model <gguf>` адресует строки PLE так же, как движок:
+таблица plegg — это хеш-таблица n-gram-контекстов (биграм/триграм токена
+и двух предыдущих), а не таблица по id токена. С `--model` `ple-turn`
+читает PLE-конфиг из GGUF и бьёт по строкам, которые декодер реально
+gather-ит для данной последовательности токенов (tail-first, до 16
+строк). Без флага — легаси-режим «id токена = номер строки», который
+nud-ит строки, не связанные с контекстом; сохранён только для совместимости
+со старыми харнессами.
 
 Оркестратор `run-aux-nudge.sh`: `ple-turn` → план → loopguard-метка →
 опциональный semgate (`GET`-гейт 0.92 на косинус эмбеддингов; exit 2 →

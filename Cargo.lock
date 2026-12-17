@@ -175,6 +175,7 @@ name = "fwsp-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gguf",
  "loopguard",
  "oqe-conv",
  "plegg",
@@ -197,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "gguf"
-version = "0.2.0"
+version = "0.3.1"
 dependencies = [
  "memmap2",
 ]
@@ -370,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "quant"
-version = "0.2.0"
+version = "0.3.1"
 dependencies = [
  "gguf",
 ]

@@ -1018,3 +1018,13 @@ not modified.
       - Vendor: the plegg magic check was a dropped Result (missing `?` — a
         bad-magic sidecar sailed past it); now it dies at once. Build is
         warning-free (unused binding in AQ placement fixed too).
+      - FWSP row-targeting fix (2026-12-17): the demo nudge was a no-op —
+        outputs byte-identical after a 14-op apply. Root cause: `ple-turn`
+        used the token id AS the row number, but the plegg table is a hash
+        table of n-gram contexts (bigram/trigram of the token + two
+        predecessors), so the decoder never gathered the nudged rows. Fix:
+        new `fwsp-core::plemap` module — a verbatim port of the engine's
+        `model::ple::rows` (PLE config from the GGUF) — and a `--model
+        <gguf>` flag for `ple-turn` that targets the rows the engine
+        actually gathers (tail-first, ≤16). Legacy token-id mode kept for
+        old harnesses. 38 tests green incl. real-GGUF config check.

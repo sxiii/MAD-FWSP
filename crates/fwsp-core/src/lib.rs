@@ -17,6 +17,7 @@ pub mod canary;
 pub mod inter;
 pub mod journal;
 pub mod nudge;
+pub mod plemap;
 
 /// UTC-метка времени для журнала: `YYYY-MM-DDTHH:MM:SSZ`.
 pub fn now_utc() -> String {

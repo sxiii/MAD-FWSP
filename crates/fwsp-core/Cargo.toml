@@ -18,6 +18,7 @@ serde_json = { workspace = true }
 oqe-conv = { path = "../oqe-conv" }
 plegg = { path = "../plegg" }
 loopguard = { path = "../loopguard" }
+gguf = { path = "../../vendor/MAD-Engine/crates/gguf" }
 
 [dev-dependencies]
 proptest = "1"
