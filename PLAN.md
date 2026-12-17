@@ -988,3 +988,12 @@ not modified.
       Remaining: A/B run on 20 dialogues (harness `run-e4-ab.sh`, execution
       pending a free card).
 - [ ] E5: 24h soak + documentation + NOTICE → **v1.0**
+      - Soak harness fix (2026-12-17): the 400-min run was killed by the
+        harness itself — a fixed `sleep 10` + immediate chat probe raced the
+        startup (`select_plegg` reads the 12.8 GB sidecar into RAM; cold page
+        cache → port not bound yet → HTTP 000, not an engine fault: journal
+        shows no OOM/segfault). Fixed: poll `listening on` in server.log up
+        to 240 s, 3 diag retries, no more `000000` double-code.
+      - Vendor: the plegg magic check was a dropped Result (missing `?` — a
+        bad-magic sidecar sailed past it); now it dies at once. Build is
+        warning-free (unused binding in AQ placement fixed too).

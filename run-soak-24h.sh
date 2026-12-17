@@ -69,21 +69,46 @@ RUST_BACKTRACE=1 "$SRV_BIN" --model "$M" --ngram "$PLEGG" \
 SRV=$!
 trap 'log "стоп: kill $SRV"; kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null' EXIT
 
-sleep 10
-kill -0 "$SRV" 2>/dev/null || { tail -20 "$LOGDIR/server.log" >>"$LOG"; fail "сервер не поднялся"; }
-log "сервер PID=$SRV поднялся"
+# Старт: select_plegg при запуске читает весь plegg-сайдкар (~12.8 GB) в RAM,
+# GGUF маппится — на холодном page cache это десятки секунд. Фиксированный
+# sleep 10 + немедленный chat убил стартующий сервер 2026-12-17 (HTTP 000:
+# connection refused, порт ещё не забинден). Поллинг 'listening on' в
+# server.log — до 240 с, с мгновенным FAIL если процесс умер.
+log "ожидание: сервер слушает (до 240 с; plegg 12.8 GB читается в RAM при старте)..."
+T0=$(date +%s)
+UP=0
+for i in $(seq 1 240); do
+    kill -0 "$SRV" 2>/dev/null || { tail -30 "$LOGDIR/server.log" >>"$LOG"; fail "сервер умер при старте (секунда $i)"; }
+    if grep -q "listening on" "$LOGDIR/server.log" 2>/dev/null; then UP=1; break; fi
+    sleep 1
+done
+(( UP == 1 )) || { tail -30 "$LOGDIR/server.log" >>"$LOG"; fail "сервер не начал слушать за 240 с"; }
+log "сервер PID=$SRV поднялся и слушает за $(( $(date +%s) - T0 )) с"
 
-# DIAG: сразу один chat-запрос с полным разбором ответа — если путь
-# Broken, узнаем в первую минуту, а не через 30 минут FAIL-ов.
+# DIAG: chat-запрос с полным разбором ответа — если путь Broken, узнаем
+# в первую минуту, а не через 30 минут FAIL-ов. До 3 попыток (первый chat
+# тянет за собой ленивую загрузку модели; 500 тоже ретраим).
 log "diag: пробный chat-запрос (полный разбор)..."
 DIAG_BODY="$LOGDIR/diag-chat.json"
-CODE=$(curl -s -m 600 -w '%{http_code}' -o "$DIAG_BODY" "$URL/v1/chat/completions" \
-    -H 'Content-Type: application/json' \
-    -d '{"messages":[{"role":"user","content":"Скажи одно слово: привет"}],"max_tokens":16,"temperature":0}' \
-    2>>"$LOG" || echo "000")
+CODE=000
+for attempt in 1 2 3; do
+    # при отказе соединения curl сам печатает 000 через -w — без хвостового
+    # echo (иначе код выглядел как '000000'); || true лишь гасит rc
+    CODE=$(curl -s -m 600 -w '%{http_code}' -o "$DIAG_BODY" "$URL/v1/chat/completions" \
+        -H 'Content-Type: application/json' \
+        -d '{"messages":[{"role":"user","content":"Скажи одно слово: привет"}],"max_tokens":16,"temperature":0}' \
+        2>>"$LOG" || true)
+    [[ -z "$CODE" ]] && CODE=000
+    [[ "$CODE" == "200" ]] && break
+    log "diag: попытка $attempt — HTTP $CODE"
+    if (( attempt < 3 )); then
+        kill -0 "$SRV" 2>/dev/null || { tail -30 "$LOGDIR/server.log" >>"$LOG"; fail "сервер умер во время diag"; }
+        sleep 15
+    fi
+done
 log "diag: HTTP $CODE"
 if [[ "$CODE" != "200" ]]; then
-    log "diag: Тело ответа:"; head -c 2000 "$DIAG_BODY" >>"$LOG"
+    log "diag: Тело ответа:"; head -c 2000 "$DIAG_BODY" >>"$LOG" 2>/dev/null || true
     log "diag: хвост server.log:"; tail -30 "$LOGDIR/server.log" >>"$LOG"
     fail "пробный chat-запрос упал (HTTP $CODE) — см. $LOGDIR/diag-chat.json"
 fi
