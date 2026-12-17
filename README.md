@@ -77,6 +77,11 @@ Details and acceptance criteria — [PLAN.md](PLAN.md).
 - 🛁 Release soak 400 min: **PASS, 0 errors** — 27 FWSP dry-run turns, 14 chat
   generations, health never failed, RSS flat at ~20.1 GB (no leak); all
   acceptance checkpoints green → **v1.0**
+- 🎯 **FWSP loop-break demonstrated live** (2026-12-17): engine-accurate
+  PLE-hash row targeting + live reload on a fresh engine state — the loop
+  case's repetition rate dropped 0.133 → 0.078, the model broke out of the
+  verbatim-repeat pattern, all 6 control prompts and the canary unchanged,
+  revert byte-exact ([harness](docs/FWSP.md))
 
 ## Crates
 
