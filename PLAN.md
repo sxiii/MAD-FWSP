@@ -1035,3 +1035,13 @@ not modified.
         repeated n-gram region (`plemap::loop_positions` — 2nd+ occurrences
         of repeated token windows; round-robin across heads via
         `plemap::select_rows`); non-loop stays tail-first. 40 tests green.
+      - Harness bug found (2026-12-17, demo #3 still identical): the
+        post-apply `POST /admin/ple-reload` calls in run-fwsp-demo.sh,
+        run-e4-e2e.sh, run-e4-ab.sh and run-aux-nudge.sh sent NO body —
+        the endpoint answers 400 `expected {rows:[...]}`, but curl doesn't
+        fail on HTTP errors, so "reload ok" was logged unconditionally.
+        The live table was NEVER reloaded after apply — every demo/AB ran
+        on the pristine table. Fixed: all four now send the plan's rows
+        and verify `"ok":true` in the response. New `run-fwsp-probe.sh`
+        (intensity ladder with `ple-turn --scale`) for isolating "too weak"
+        vs "structural" if effects remain invisible after the fix.

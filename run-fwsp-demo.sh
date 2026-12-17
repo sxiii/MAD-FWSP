@@ -134,7 +134,9 @@ IDS=$(curl -s -m 30 -X POST "$URL/tokenize" -H 'Content-Type: application/json' 
     && log "apply: $(tail -1 "$D/apply.out")" || { log "FAIL: apply: $(tail -2 "$D/apply.out")"; exit 1; }
 SHA_AP=$(sha256sum "$D/sandbox.plegg" | cut -d' ' -f1)
 [[ "$SHA_AP" != "$SHA0" ]] && log "песочница изменилась (реальная запись)" || { log "FAIL: apply не изменил файл"; exit 1; }
-curl -s -m 30 -X POST "$URL/admin/ple-reload" >/dev/null && log "ple-reload: живые строки обновлены" || log "FAIL: ple-reload"
+RV=$(curl -s -m 30 -X POST "$URL/admin/ple-reload" -H 'Content-Type: application/json' \
+    -d "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(json.dumps({"rows":[o["row"] for o in p["ops"]]}))' "$D/plan.json")")
+case "$RV" in *'"ok":true'*) log "ple-reload: $RV";; *) log "FAIL: ple-reload: $RV"; exit 1;; esac
 
 # ФАЗА C: та же батарея ПОСЛЕ
 log "== ФАЗА C: генерации ПОСЛЕ nudge"

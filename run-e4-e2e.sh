@@ -82,7 +82,9 @@ echo "-- apply в песочницу + ple-reload"
 "$FWSP" ple-apply "$D/plan.json" --journal "$D/fwsp.jsonl" >"$D/apply.out" 2>&1 && ok "apply: $(tail -1 "$D/apply.out")" || bad "apply: $(tail -2 "$D/apply.out")"
 SHA_AP=$(sha256sum "$D/sandbox.plegg" | cut -d' ' -f1)
 [[ "$SHA_AP" != "$SHA0" ]] && ok "песочница изменилась (реальная запись)" || bad "apply не изменил файл (но-op ход?)"
-curl -s -m 30 -X POST "http://127.0.0.1:$PORT/admin/ple-reload" >/dev/null && ok "ple-reload" || bad "ple-reload"
+ROWS=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(json.dumps({"rows":[o["row"] for o in p["ops"]]}))' "$D/plan.json")
+RV=$(curl -s -m 30 -X POST "http://127.0.0.1:$PORT/admin/ple-reload" -H 'Content-Type: application/json' -d "$ROWS")
+case "$RV" in *'"ok":true'*) ok "ple-reload: $RV";; *) bad "ple-reload: $RV";; esac
 
 echo "-- после: повторная компиляция + canary compare"
 chat "$D/chat-after.json" "$PROBE"

@@ -104,7 +104,9 @@ IDS=$(curl -s -m 30 -X POST "http://127.0.0.1:$PORT/tokenize" -H 'Content-Type: 
 "$FWSP" ple-apply "$D/plan.json" --journal "$D/fwsp.jsonl" >"$D/apply.out" 2>&1
 SHA_AP=$(sha256sum "$D/sandbox.plegg" | cut -d' ' -f1)
 [[ "$SHA_AP" != "$SHA0" ]] && echo "   запись реальная (sha изменился)" || { echo "   ВНИМАНИЕ: apply = no-op, фаза B бессмысленна"; }
-curl -s -m 30 -X POST "http://127.0.0.1:$PORT/admin/ple-reload" >/dev/null && echo "   ple-reload ок"
+ROWS=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(json.dumps({"rows":[o["row"] for o in p["ops"]]}))' "$D/plan.json")
+RV=$(curl -s -m 30 -X POST "http://127.0.0.1:$PORT/admin/ple-reload" -H 'Content-Type: application/json' -d "$ROWS")
+case "$RV" in *'"ok":true'*) echo "   ple-reload: $RV";; *) echo "   ВНИМАНИЕ: ple-reload отклонён: $RV";; esac
 
 echo "-- фаза B: после nudge (те же 20 промптов)"
 phase after

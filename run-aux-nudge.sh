@@ -145,7 +145,10 @@ if [[ $APPLY -eq 1 ]]; then
   "$FWSP" ple-apply "$PLAN" --journal "$JOURNAL"
   if [[ -n "$SERVER_URL" ]]; then
     echo "--- reload ($SERVER_URL/admin/ple-reload) ---"
-    curl -sS -m 30 -X POST "$SERVER_URL/admin/ple-reload" || echo "reload не выполнен (сервер не отвечает?)" >&2
+    ROWS=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(json.dumps({"rows":[o["row"] for o in p["ops"]]}))' "$PLAN")
+    RV=$(curl -sS -m 30 -X POST "$SERVER_URL/admin/ple-reload" -H 'Content-Type: application/json' -d "$ROWS") \
+      || { echo "reload не выполнен (сервер не отвечает?)" >&2; exit 1; }
+    case "$RV" in *'"ok":true'*) echo "reload: $RV";; *) echo "FAIL: reload отклонён: $RV" >&2; exit 1;; esac
   else
     echo "reload пропущен (нет --server-url); после apply запусти: curl -X POST <server>/admin/ple-reload"
   fi

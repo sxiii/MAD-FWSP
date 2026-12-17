@@ -319,6 +319,21 @@ fn main() -> Result<()> {
             let mut turn =
                 fwsp_core::auxturn::plan_from_rows(&decode, &rows_sel, loop_detected, blend)?;
             turn.skipped = skipped_sel;
+            // Экспериментальный усижитель: value *= scale (для тестов
+            // «доходит ли возмущение до logits»; по умолчанию 1.0).
+            let scale: f64 = arg_opt(&args, "--scale")
+                .map(|s| s.parse().context("--scale не число"))
+                .transpose()?
+                .unwrap_or(1.0);
+            if scale != 1.0 {
+                for op in &mut turn.ops {
+                    if let Some(v) = &mut op.values {
+                        for x in v.iter_mut() {
+                            *x *= scale;
+                        }
+                    }
+                }
+            }
             eprintln!(
                 "ple-turn: loop_detected={loop_detected}, selected={}, ops={}, blend={blend}, skipped={}",
                 turn.selected, turn.ops.len(), turn.skipped.len()
