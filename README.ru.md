@@ -91,7 +91,8 @@ CPU-reference крейтом MAD-Engine (обкатан на продовом Qw
 ## Vendored MAD-Engine
 
 MAD-Engine лежит в [`vendor/MAD-Engine`](vendor/MAD-Engine) как вложенный
-git-репозиторий (ветка `mad-fwsp-aq`, без пуша), чтобы движковые патчи жили
+git-репозиторий (ветка `mad-fwsp-aq` — запушена в форк `sxiii/MAD-Engine`
+для сохранности, в `master` не вливается), чтобы движковые патчи жили
 отдельно от оригинала: типы AQ2/AQ4/AQ8 в крейтах gguf/quant, MAD-LFO
 раскладка, замена n-gram таблицы на `*.plegg` (`--ngram *.plegg`),
 эндпоинт hot-reload `POST /admin/ple-reload` и история E2-диагностики.
