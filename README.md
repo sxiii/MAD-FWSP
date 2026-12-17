@@ -82,6 +82,11 @@ Details and acceptance criteria — [PLAN.md](PLAN.md).
   case's repetition rate dropped 0.133 → 0.078, the model broke out of the
   verbatim-repeat pattern, all 6 control prompts and the canary unchanged,
   revert byte-exact ([harness](docs/FWSP.md))
+- 📊 **Blind paired A/B verdict** (2026-12-17, 14-prompt battery at the
+  demo's intensity): the nudge changes 11/14 outputs — the mechanism acts
+  on the live model — but repetition does not drop systematically (4 wins /
+  4 losses, mean Δrep +0.024). FWSP is proven as a live lever; targeted
+  loop-breaking needs battery/metric refinement (details in PLAN)
 
 ## Crates
 

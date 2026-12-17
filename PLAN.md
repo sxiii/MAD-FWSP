@@ -1055,3 +1055,24 @@ not modified.
         ("I should comply" → "I should just do it", different ending);
         scale 1 too weak, scale 64 saturates (AQ4 clip). Demo calibrated to
         `--scale 8` at blend 0.5 (≈ probe's scale-4-at-blend-1.0 magnitude).
+      - **Blind paired A/B (2026-12-17, fwsp-ab-20261217-133347):** new
+        `run-fwsp-ab.sh` — 14 prompts (10 loop-type + 4 controls), each
+        dialogue: fresh gen A → engine-targeted nudge (scale 8, blend 0.5)
+        → live reload → fresh gen B → revert; coin-flip blinding, analysis
+        on anonymous X/Y pairs. **Honest result: the nudge clearly acts on
+        the live model (11/14 outputs changed, revert byte-exact, sandbox
+        intact) but does NOT systematically reduce repetition** — among
+        changed pairs 4 wins / 4 losses / 3 no-Δ, mean Δrep on the loop
+        battery +0.024 (slightly worse). The demo case improved (Δ −0.055)
+        and two more loop cases improved (Δ −0.064, −0.005), but the nudge
+        behaves as a global perturbation, not a loop breaker: 3/4 control
+        prompts changed too. Confounders noted: battery prompts literally
+        ASK for repetition (both arms score high rep), the 8-gram metric is
+        coarse for 256-token lists, and plans are applied to every dialogue
+        even when control showed no loop. Verdict: FWSP proven as a live
+        lever; targeted loop-breaking needs battery/metric refinement.
+        Harness hardening from this effort: retry-on-503 (external VRAM
+        occupancy — prod restarted mid-run, twice), the `$(( … || echo 1 ))`
+        arithmetic error that silently broke the dialogue loop (run 132651
+        died at dialogue 0 with an empty results.tsv), sandbox-plegg cleanup
+        on exit (freed 72 GB of stale 12.8 GB copies).
