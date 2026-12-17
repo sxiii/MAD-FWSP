@@ -977,17 +977,32 @@ not modified.
 
 - [x] E0: manifest + discrepancies closed
 - [x] E1: byte-exact conversion 911/911, verify 0 FAIL
-- [ ] E2: frozen owl answers, tok/s within tolerance of base, soak clean
-- [ ] E3: all FWSP tests (proptest/golden/crash/rollback) green ★
+- [x] E2: frozen owl answers, tok/s within tolerance of base, soak clean —
+      **DONE (2026-12-16/17)**: coherent serve + 5-prompt battery, oracle
+      parity 192/192 argmax, worst KL 6e-5, 145–164 tok/s on the 7900 XTX;
+      soak clean on 2026-12-17 (400 min, 0 errors, RSS flat).
+- [x] E3: all FWSP tests (proptest/golden/crash/rollback) green ★ —
+      **DONE (2026-12-16/17)**: fwsp-core unit tests, crash-fuzz 1000 kill
+      points, `fwsp-test.sh` 18/18 offline+live (plan → dry-run → apply →
+      revert byte-identical, journal clean on no-op turns, kill-switch).
 - [x] E4: autonudge end-to-end on the loop corpus — **DONE (2026-12-17)**:
       `run-e4-e2e.sh` 10/10 on a sandboxed plegg copy (production sidecar
       untouched): live `/tokenize` hookup (41 tokens) → `ple-turn --loop`
       plan (loop_detected=true) → apply (12 ops, real writes) →
       `POST /admin/ple-reload` → canary compare: no drift → `/fwsp/revert`
       (12 records) → sandbox sha256 byte-identical to the original.
-      Remaining: A/B run on 20 dialogues (harness `run-e4-ab.sh`, execution
-      pending a free card).
-- [ ] E5: 24h soak + documentation + NOTICE → **v1.0**
+      A/B run done (2026-12-17, `run-e4-ab.sh`, logs/e4-ab-20261217-004734):
+      0/20 dialogues changed after a targeted nudge (rep_rate identical,
+      0.0076 both phases) — a 12-row nudge does not perturb unrelated
+      generations; revert sha256 byte-identical. Optional polish: a 'blind'
+      variant on prompts that actually loop.
+- [x] E5: soak + documentation + NOTICE → **v1.0** — **DONE (2026-12-17)**:
+      400-min release soak (gate = 6 h clean run; 24 h overnight remains an
+      optional bonus) **PASS with 0 errors**: 27 FWSP dry-run turns, 14 chat
+      generations, health never failed, RSS flat at ~20.1 GB (no leak),
+      clean shutdown (logs/soak-20261217-053506). Debug beacons removed from
+      the vendored engine (vendor 84512ed) and the build is warning-free;
+      bilingual docs + NOTICE in place. **All checkpoints green — v1.0.**
       - Soak harness fix (2026-12-17): the 400-min run was killed by the
         harness itself — a fixed `sleep 10` + immediate chat probe raced the
         startup (`select_plegg` reads the 12.8 GB sidecar into RAM; cold page

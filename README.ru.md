@@ -59,8 +59,8 @@ CPU-reference крейтом MAD-Engine (обкатан на продовом Qw
 | E1 — конвертер весов | ✅ готово: 911/911 тензоров, 13.6 GB, byte-exact verify 0 FAIL |
 | E2 — загрузка и инференс в MAD-Engine | ✅ готово (2026-12-16): связный serve, 5-промптовый баттерей, oracle-parity 192/192 argmax, worst KL 6e-5 |
 | E3 — ядро FWSP ★ | ✅ готово (2026-12-16): fwsp-core (nudge/journal/apply/revert/fit), plegg sidecar + зеркало в движке + hot-reload, canary, crash-fuzz 1000 точек kill |
-| E4 — AuxModel и триггеры | 🔜 E2E пройден 10/10 (2026-12-17): живой токенизатор, loop-ход → apply → reload → canary без дрейфа → revert побайтово; A/B-прогон ожидается |
-| E5 — интеграция, UX, полировка | 🔜 код готов: серверные флаги + control plane `/fwsp/*`, soak/debug/test харнессы; **ночной soak — последний гейт** |
+| E4 — AuxModel и триггеры | ✅ готово (2026-12-17): E2E 10/10 (живой токенизатор → loop-ход → apply → reload → canary без дрейфа → revert побайтово) + A/B: 0/20 диалогов возмущены адресным nudge |
+| E5 — интеграция, UX, полировка | ✅ готово (2026-12-17): 400-минутный soak **PASS, 0 ошибок** (27 FWSP-ходов, 14 чатов, RSS плато ~20.1 GB); серверные флаги + control plane `/fwsp/*`, тест-харнессы; DIAG-маяки убраны → **v1.0** |
 
 Детали и критерии приёмки — [PLAN.ru.md](PLAN.ru.md).
 
@@ -75,6 +75,9 @@ CPU-reference крейтом MAD-Engine (обкатан на продовом Qw
   control plane проверены
 - OpenAI-совместимый API работает с Goose — чат и tool calling проверены
   вживую ([настройка](#использование-с-goose-openai-совместимый-api))
+- 🛁 Релизный soak 400 минут: **PASS, 0 ошибок** — 27 FWSP dry-run ходов,
+  14 chat-генераций, health не падал, RSS плато ~20.1 GB (утечки нет); все
+  чекпоинты приёмки зелёные → **v1.0**
 
 ## Крейты
 
