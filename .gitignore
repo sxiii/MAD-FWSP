@@ -27,3 +27,8 @@ vendor/
 
 # test/run logs (large, machine-local)
 logs/
+
+# случайные файлы, закоммиченные небыло (fb20360) — на диске остаются
+/guess_game
+/guess_game.rs
+/manual-run.sh
