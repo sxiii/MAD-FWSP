@@ -90,7 +90,7 @@ phase() { # $1=метка фазы
         printf "%s %02d rep_rate=%s\n" "$tag" "$idx" "$r" >>"$D/rep-$tag.txt"
         total=$(python3 -c "print($total + $r)"); n=$((n+1))
     done
-    python3 -c "print(f'ФАЗА $tag: средний rep_rate = {$total/$n:.4f} ({n} промптов)')" | tee -a "$D/summary.txt"
+    python3 -c "print(f'ФАЗА $tag: средний rep_rate = {$total/$n:.4f} ($n промптов)')" | tee -a "$D/summary.txt"
 }
 
 echo "-- фаза A: baseline (20 промптов)"
