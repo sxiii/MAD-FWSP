@@ -79,7 +79,7 @@ RUST_BACKTRACE=1 "$SRV_BIN" --model "$M" --ngram "$D/sandbox.plegg" \
     --fwsp dry-run --fwsp-journal "$D/fwsp.jsonl" \
     --port "$PORT" --ctx 65536 >"$D/server.log" 2>&1 &
 SRV=$!
-trap 'kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null' EXIT
+trap 'rm -f "$D/sandbox.plegg" 2>/dev/null; kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null' EXIT
 for i in $(seq 1 240); do
     kill -0 "$SRV" 2>/dev/null || { log "FAIL: сервер упал при старте: $(tail -3 "$D/server.log")"; exit 1; }
     grep -q "listening on" "$D/server.log" 2>/dev/null && break
@@ -91,11 +91,25 @@ log "сервер слушает за ${i} с"
 chat_text() { # chat_text <outfile.txt> <prompt> — генерация temp 0, fresh-state по контракту вызывающего
     local body
     body=$(python3 -c 'import json,sys; print(json.dumps({"messages":[{"role":"user","content":sys.argv[1]}],"max_tokens":int(sys.argv[2]),"temperature":0}))' "$2" "$MAX_TOKENS")
-    curl -s -m 600 -X POST "$URL/v1/chat/completions" -H 'Content-Type: application/json' -d "$body" >"$1.json"
-    python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["choices"][0]["message"]; print((m.get("content") or "")+(m.get("reasoning_content") or ""))' "$1.json" >"$1.txt"
+    # Ретрай на 503 «cannot load»: движок лениво грузит модель; если VRAM
+    # временно занят посторонним (например, прод), ждём освобождения (инцидент
+    # 2026-12-17 13:27: прод (:18090) стартовал посреди прогона).
+    local attempt
+    for attempt in 1 2 3 4 5 6; do
+        curl -s -m 600 -X POST "$URL/v1/chat/completions" -H 'Content-Type: application/json' -d "$body" >"$1.json"
+        grep -q '"choices"' "$1.json" && break
+        log "   попытка $attempt: ответ без choices ($(head -c 140 "$1.json")); жду 30 с и повторяю"
+        sleep 30
+    done
+    if ! grep -q '"choices"' "$1.json"; then
+        log "FAIL: генерация $1 не дала choices после 6 попыток: $(head -c 300 "$1.json")"
+        exit 1
+    fi
+    python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["choices"][0]["message"]; print((m.get("content") or "")+(m.get("reasoning_content") or ""))' "$1.json" >"$1.txt" \
+        || { log "FAIL: разбор ответа $1.json"; exit 1; }
     python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["usage"]["prompt_tokens_details"]["cached_tokens"])' "$1.json" >>"$D/cached-tokens.txt" 2>/dev/null || true
 }
-rep_of() { "$REP" --json --n 8 "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["rep_rate"])'; }
+rep_of() { local v; v=$("$REP" --json --n 8 "$1" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["rep_rate"])') || { log "FAIL: rep_of $1 (пустой/битый текст?)"; exit 1; }; echo "$v"; }
 unload() { curl -s -m 300 -X POST "$URL/unload" >/dev/null; }
 reload_rows() { # reload_rows <plan.json> — патч живых строк + проверка ok:true
     local rv
@@ -141,7 +155,9 @@ for idx in "${!PROMPTS[@]}"; do
     [[ "$ROWS" != '{"rows": []}' ]] && \
         curl -s -m 60 -X POST "$URL/admin/ple-reload" -H 'Content-Type: application/json' -d "$ROWS" >/dev/null
 
-    CH=$(( $(cmp -s "$D/raw-a-$idx.txt" "$D/raw-b-$idx.txt" && echo 0) || echo 1 ))
+    # ВАЖНО: не wrapped в $(( )) — ошибка арифм-расширения обрывает for-цикл
+    # (инцидент 2026-12-17 13:26: прогон умер на диалоге 0, results.tsv пуст)
+    if cmp -s "$D/raw-a-$idx.txt" "$D/raw-b-$idx.txt"; then CH=0; else CH=1; fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$idx" "$tag" "$RA" "$RB" "$CH" "$OPS" >>"$D/results.tsv"
     log "   rep A=$RA B=$RB changed=$CH ops=$OPS"
 done
