@@ -32,6 +32,7 @@ PLEGG="${PLEGG:-$HOME/ai-models/LFO-58B-MAD/LFO-58B-MAD.plegg}"
 PORT="${PORT:-18093}"
 MAX_TOKENS="${MAX_TOKENS:-256}"          # генераций для измерения повторов
 LOOP_MIN="${LOOP_MIN:-0.10}"             # ниже — «сильного зацикливания нет»
+SCALE="${SCALE:-8}"                      # усиление values nudge (калибровано probe'ом)
 D="$HERE/logs/fwsp-demo-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$D"
 URL="http://127.0.0.1:$PORT"
@@ -126,7 +127,11 @@ IDS=$(curl -s -m 30 -X POST "$URL/tokenize" -H 'Content-Type: application/json' 
     -d "$(python3 -c 'import json,sys; print(json.dumps({"content": sys.argv[1]}))' "$FULL_TEXT")" \
     | python3 -c 'import json,sys; print(",".join(map(str, json.load(sys.stdin)["tokens"])))')
 [[ -n "$IDS" ]] && log "tokenize: $(awk -F, '{print NF}' <<< "$IDS") токенов" || { log "FAIL: tokenize"; exit 1; }
-"$FWSP" ple-turn "$D/sandbox.plegg" --tokens "$IDS" --loop --blend 0.5 --model "$M" >"$D/plan.json" 2>"$D/plan.err" && {
+# Интенсивность откалибрована зондом (fwsp-probe-20261217-131405): при
+# свежем состоянии движка repel blend 0.5 без усиления (эквивалент scale 1)
+# слишком слаб для greedy-argmax; первый изменившийся вывод — scale 4 при
+# blend 1.0. Дефолт SCALE=8 при blend 0.5 ≈ тот же порядок возмущения.
+"$FWSP" ple-turn "$D/sandbox.plegg" --tokens "$IDS" --loop --blend 0.5 --scale "$SCALE" --model "$M" >"$D/plan.json" 2>"$D/plan.err" && {
     PLAN_INFO=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); ops=p.get("ops", []); print("selected=%d, loop_detected=%s, blend=%s" % (len(ops), p["loop_detected"], (ops[0].get("blend") if ops else None)))' "$D/plan.json")
     log "plan: $PLAN_INFO"
 } || { log "FAIL: ple-turn: $(tail -2 "$D/plan.err")"; exit 1; }

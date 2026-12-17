@@ -1045,3 +1045,13 @@ not modified.
         and verify `"ok":true` in the response. New `run-fwsp-probe.sh`
         (intensity ladder with `ple-turn --scale`) for isolating "too weak"
         vs "structural" if effects remain invisible after the fix.
+      - **FWSP effect CONFIRMED (2026-12-17, probe fwsp-probe-20261217-131405):**
+        probe #1 (no unload) showed no effect at any scale — root cause: the
+        engine replays a shared prompt prefix from retained sequence state
+        (`usage.cached_tokens` 46/47 vs 0 baseline), so every "after"
+        generation ran against the pristine pre-nudge state. With
+        `POST /unload` before each measured generation (fresh state, patched
+        live table): scale 4 and 16 CHANGED the loop-case output
+        ("I should comply" → "I should just do it", different ending);
+        scale 1 too weak, scale 64 saturates (AQ4 clip). Demo calibrated to
+        `--scale 8` at blend 0.5 (≈ probe's scale-4-at-blend-1.0 magnitude).
